@@ -1,38 +1,44 @@
-STEEL 
-Sean’s Trait & Equipment Editor for Legacy
-Disclaimer: This tool was made using my months of research on equipment and player traits in tandem with Claude to fill gaps where my programming knowledge is limited. While I did not write every line of code, I’ve tested every iteration of this editor to ensure that it does not harm your computer or your NHL save files.
-What is this?
+**STEEL**
+**Sean’s Trait & Equipment Editor for Legacy**
+
+**Disclaimer:** This tool was made using my months of research on equipment and player traits in tandem with Claude to fill gaps where my programming knowledge is limited. While I did not write every line of code, I’ve tested every iteration of this editor to ensure that it does not harm your computer or your NHL save files.
+
+**What is this?**
 This is an editor for NHL Legacy Edition rosters that looks to bridge one of the gaps between NHL View, EA DB Editor, and the in-game player creation suite. It gives you visibility and control over key player equipment items (stick, skates, gloves, helmet, visor, jersey, and sock tuck), and the ability to change player traits without tedious database editing.
-Requirements:
-Python 3.10 or newer
-Tkinter: included with Python on Windows and macOS. Linux users can install via sudo apt install python3-tk.
-Pillow: required for stick and skate texture previews. Install via pip install Pillow or the included .bat file.
-eadb.py must be left in the same folder as the script
-Your roster must be extracted from the SYS-DATA and opened in DB format. 
-How does it work?
-When you first launch the tool, it will check if Pillow is installed, and install it for you if it is not present on your machine. If you do not want this process automated, please install it yourself or you will miss functionality.
-Using the XML information that you would use to open the roster up in EA DB Editor, the program filters out information that isn’t required to make these changes. It only changes the equipment and trait fields.
+
+**Requirements:**
+- Python 3.10 or newer
+- Tkinter: included with Python on Windows and macOS. Linux users can install via sudo apt install python3-tk.
+- Pillow: required for stick and skate texture previews. Install via pip install Pillow or the included .bat file.
+- eadb.py must be left in the same folder as the script
+- Your roster must be extracted from the SYS-DATA and opened in DB format. 
+
+**How does it work?**
+When you first launch the tool, it will check if Pillow is installed, and install it for you if it is not present on your machine. If you do not want this process automated, please install it yourself or you will miss functionality. Using the XML information that you would use to open the roster up in EA DB Editor, the program filters out information that isn’t required to make these changes. It only changes the equipment and trait fields.
 
 You can sort by Player ID, name, or team in the left-hand panel. The lists in the right-hand panel are sorted by the in-game equipment ID, and you can search; however, this feature is currently in a somewhat experimental state. When you want to search, type the equipment you want, then click the drop-down arrow. It will show you the options, and then you can select one after closing the menu.
-Equipment
-The program will read the equipment items from the lists inside the /csv folder. These lists contain all of the visible equipment from the base game, plus hidden items. These can be customized if you have replaced or added equipment to the main game.
 
-For Sticks and Skates, you can view a preview of the texture you are loading in an on-screen window. I’ve preloaded the skate and stick folder with the RPSGLs from the original game, and you can add custom equipment if you want like I have in my personal installation.
-For Gloves, Helmet, Visor, and Tuck options, there are no previews, but each option is listed in a drop-down menu.
-Traits
-Traits are stored in 30+ slots, all marked 0 by default. To change or add a trait, simply override its value. Similar to equipment, the list is in the /csv folder, and if more were discovered, they could be added.
+**Equipment**
+- The program will read the equipment items from the lists inside the /csv folder. These lists contain all of the visible equipment from the base game, plus hidden items. These can be customized if you have replaced or added equipment to the main game.
+- For Sticks and Skates, you can view a preview of the texture you are loading in an on-screen window. I’ve preloaded the skate and stick folder with the RPSGLs from the original game, and you can add custom equipment if you want like I have in my personal installation.
+- For Gloves, Helmet, Visor, and Tuck options, there are no previews, but each option is listed in a drop-down menu.
 
-I recommend reading this thread started by PhatKroger10 over at Operation Sports. Some of the traits are self-explanatory, but they will have a noticeable impact on the gameplay, so it is important to assign them with care.
-O-Zone Risk Taker and D-Zone Risk Taker are experimental as of 5/18/26. They are mentioned in the EBOOT (game’s executable file), but there is not as much evidence as to how they are assigned in the base game.
-Support For Other Games
-NHL 14 and 15 should be supported natively. The equipment list may need to be shortened so you don’t write any null values.
-NHL 12 and 13 may require tinkering to get working. The list of traits and equipment is shorter than 14-LE.
-For games before NHL 12, Traits did not exist yet (they were added in 12), and the same equipment notes apply.
-Future Plans
+**Traits**
+- Traits are stored in 30+ slots, all marked 0 by default. To change or add a trait, simply override its value. Similar to equipment, the list is in the /csv folder, and if more were discovered, they could be added.
+- I recommend reading this thread (https://forums.operationsports.com/forums/forum/hockey/ea-sports-nhl/ea-sports-nhl-legacy/631755-player-traits/page2) started by PhatKroger10 over at Operation Sports. Some of the traits are self-explanatory, but they will have a noticeable impact on the gameplay, so it is important to assign them with care.
+- O-Zone Risk Taker and D-Zone Risk Taker are experimental as of 5/18/26. They are mentioned in the EBOOT (game’s executable file), but there is not as much evidence as to how they are assigned in the base game.
+  
+**Support For Other Games**
+- NHL 14 and 15 should be supported natively. The equipment list may need to be shortened so you don’t write any null values.
+- NHL 12 and 13 may require tinkering to get working. The list of traits and equipment is shorter than 14-LE.
+- For games before NHL 12, Traits did not exist yet (they were added in 12), and the same equipment notes apply.
+
+**Future Plans**
 I’d love to add in Goalie Pad editing, and possibly Texture Importing so you could seamlessly add new equipment to the game. 
-Acknowledgements
-Heck You Man’s tools for editing team equipment was a great launching point for this.
-PhatKroger10 and other OperationSports contributors helped map out the traits enough I could fill in the (very few) gaps when I opened the EBOOT in Ghidra.
-DPyro on Operation Sports for sharing an NHL 14 XML to allow mapping and easy editing of these attributes.
+
+**Acknowledgements**
+- Heck You Man’s tools for editing team equipment was a great launching point for this.
+- PhatKroger10 and other OperationSports contributors helped map out the traits enough I could fill in the (very few) gaps when I opened the EBOOT in Ghidra.
+- DPyro on Operation Sports for sharing an NHL 14 XML to allow mapping and easy editing of these attributes.
 Generous open source contributors who made this tool’s dependencies, such as Tkinter and Pillow.
 Countless other modders who surely contributed in some way, I just didn’t directly use their work for this.
