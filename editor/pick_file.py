@@ -1,4 +1,4 @@
-"""Shows the system's Open or Save dialog and prints the chosen path.
+"""Shows the system's Open, Save or folder dialog and prints the chosen path.
 
 Runs as its own process because Tk has to own a program's main thread.
 """
@@ -20,6 +20,8 @@ def main():
                                             defaultextension=".db", **options)
     elif mode == "career":
         path = filedialog.askopenfilename(title="Choose nhlng.db", **options)
+    elif mode == "folder":
+        path = filedialog.askdirectory(title=name, parent=root, initialdir=start or None, mustexist=True)
     else:
         path = filedialog.askopenfilename(title="Open roster", **options)
     root.destroy()

@@ -6,6 +6,7 @@ XPR2        in the menu archives of the Xbox 360 game
 .rx2        the same for Xbox 360
 """
 
+import re
 import struct
 import zlib
 
@@ -115,33 +116,36 @@ def _rx2(data):
     return _xbox(data[description + 0x1C:description + 0x28], data[header + pixels:])
 
 
-def _rpsgl(data):
-    start = 0x3A0
-    if data[start:start + 4] != RECORD:
-        start = next((i for i in range(0x100, min(len(data), 0x2000), 4) if data[i:i + 4] == RECORD), None)
+def _rpsgl(data, widest, name):
+    start = next((i for i in range(0x100, min(len(data), 0x2000), 4) if data[i:i + 4] == RECORD), None)
     if start is None:
         raise ImageError("no picture")
-    gpu = struct.unpack_from(">I", data, 0x44)[0] if data[:4] == b"\x89RW4" else 0x500
-    before = 0
-    while data[start:start + 4] == RECORD and start + 0x30 <= len(data):
+    pixels, = struct.unpack_from(">I", data, 0x44)
+    # Files with more than one texture list their names in the same order, such as hair_1082_cm, head_1082_cm.
+    names = re.findall(rb"([\w.]+)\.Raster", data[:0x2000])
+    found = []
+    while data[start:start + 4] == RECORD:
+        offset, = struct.unpack_from(">I", data, start - 0x14)
         description = struct.unpack_from(">I", data, start + 4)[0] + 0x18
-        end, = struct.unpack_from(">I", data, start + 0x1C)
-        if description + 0x20 <= len(data):
-            code, = struct.unpack_from(">H", data, description + 0x0A)
-            width, height = struct.unpack_from(">HH", data, description + 0x18)
-            if code in PS3_FORMATS and 0 < width <= LARGEST and 0 < height <= LARGEST:
-                size = Texture.size(PS3_FORMATS[code], width, height)
-                # Some files list sizes that only make sense from the header's own offset.
-                offset = before + (gpu if end - before < size // 4 else 0x500)
-                if offset + size <= len(data):
-                    return Texture(PS3_FORMATS[code], width, height, data[offset:])
-        before = end
+        code, = struct.unpack_from(">H", data, description + 0x0A)
+        if code in PS3_FORMATS:
+            width, height, copies = struct.unpack_from(">HHB", data, description + 0x18)
+            found.append((PS3_FORMATS[code], width, height, copies, pixels + offset))
         start += 0x30
-    raise ImageError("no picture")
+    if not found:
+        raise ImageError("no picture")
+    pick = next((i for i, n in enumerate(names[:len(found)]) if name and n.startswith(name)), 0)
+    kind, width, height, copies, offset = found[pick]
+    # Smaller copies of the picture follow it, each half as wide and high.
+    while widest and width > widest and copies > 1 and min(width, height) > 8:
+        offset += Texture.size(kind, width, height)
+        width, height, copies = width // 2, height // 2, copies - 1
+    return Texture(kind, width, height, data[offset:])
 
 
-def read(data):
-    """The first picture in a texture file, without its compression."""
+def read(data, widest=None, name=b""):
+    """A picture from a texture file: the first one, or the one whose name starts with `name`.
+    With `widest`, a smaller copy no wider than that, if the file has one."""
     try:
         if data[:4] == b"DDS ":
             return _dds(data)
@@ -149,7 +153,7 @@ def read(data):
             return _xpr2(data)
         if data[:7] == b"\x89RW4xb2":
             return _rx2(data)
-        return _rpsgl(data)
+        return _rpsgl(data, widest, name)
     except struct.error as ex:
         raise ImageError("damaged") from ex
 
@@ -202,19 +206,88 @@ def _blocks(texture, alpha):
         yield from rows
 
 
-def png(texture, alpha=True):
-    """PNG bytes. Without `alpha`, the alpha channel is left out: on gear and faces it is shine, not see-through."""
+def rows(texture, alpha=True):
+    """RGBA bytes for each line. Without `alpha` it is solid: on gear and faces, alpha is shine, not see-through."""
     width, height = texture.width, texture.height
     if texture.kind in BLOCKS:
-        lines = [bytes(row[:width * 4]) for row in _blocks(texture, alpha)][:height]
-    else:
-        whole = bytearray(texture.pixels)
-        whole[0::4], whole[2::4] = texture.pixels[2::4], texture.pixels[0::4]
-        if not alpha:
-            whole[3::4] = b"\xff" * (width * height)
-        lines = [bytes(whole[y * width * 4:(y + 1) * width * 4]) for y in range(height)]
+        return [bytes(row[:width * 4]) for row in _blocks(texture, alpha)][:height]
+    whole = bytearray(texture.pixels)
+    whole[0::4], whole[2::4] = texture.pixels[2::4], texture.pixels[0::4]
+    if not alpha:
+        whole[3::4] = b"\xff" * (width * height)
+    return [bytes(whole[y * width * 4:(y + 1) * width * 4]) for y in range(height)]
 
+
+# How often each of the four colors is picked in one row of a block.
+_PICKS = [tuple(sum(row >> 2 * i & 3 == pick for i in range(4)) for pick in range(4)) for row in range(256)]
+
+
+def quarter(texture):
+    """A quarter as wide and high. Each block becomes one pixel, which is much faster than drawing it all."""
+    kind, pixels, size = texture.kind, texture.pixels, BLOCKS.get(texture.kind)
+    if not size:
+        return texture
+    out = bytearray()
+    for at in range(0, len(pixels), size):
+        a, b = struct.unpack_from("<HH", pixels, at + size - 8)
+        four = size == 16 or a > b
+        colors = _colors(a, b, four)
+        counts = [sum(row) for row in zip(*(_PICKS[row] for row in pixels[at + size - 4:at + size]))]
+        solid = 255 if four else (16 - counts[3]) * 255 // 16
+        if kind == "DXT3":
+            solid = sum((v >> 4) + (v & 15) for v in pixels[at:at + 8]) * 17 // 16
+        elif kind == "DXT5":
+            levels, picks = _alphas(pixels[at], pixels[at + 1]), int.from_bytes(pixels[at + 2:at + 8], "little")
+            solid = sum(levels[picks >> 3 * i & 7] for i in range(16)) // 16
+        for channel in (2, 1, 0):
+            out.append(sum(color[channel] * n for color, n in zip(colors, counts)) >> 4)
+        out.append(solid)
+    return Texture("BGRA", -(-texture.width // 4), -(-texture.height // 4), bytes(out))
+
+
+def trim(lines):
+    """Cuts off see-through edges."""
+    def seen(line):
+        return line[3::4].strip(b"\0")
+    used = [i for i, line in enumerate(lines) if seen(line)]
+    if not used:
+        return lines
+    lines = lines[used[0]:used[-1] + 1]
+    left = min(len(a) - len(a.lstrip(b"\0")) for a in (line[3::4] for line in lines) if a.strip(b"\0"))
+    right = max(len(line[3::4].rstrip(b"\0")) for line in lines)
+    return [line[left * 4:right * 4] for line in lines]
+
+
+def dyed(details, masks, colors):
+    """Gear as it looks with some colors. Red, green and blue in each mask say where the next three colors go,
+    and the details, such as straps and stitching, go on top."""
+    lines = [bytearray(line) for line in rows(details)]
+    width, height = details.width, details.height
+    layers = [(rows(mask, alpha=False), mask.width / width, mask.height / height) for mask in masks]
+    for y, line in enumerate(lines):
+        over = [(layer[min(len(layer) - 1, int(y * down))], across) for layer, across, down in layers]
+        for x in range(width):
+            at = x * 4
+            solid = line[at + 3]
+            if solid < 255:
+                red = green = blue = 0
+                for i, (mask, across) in enumerate(over):
+                    spot = int(x * across) * 4
+                    for zone in (0, 1, 2):
+                        if amount := mask[spot + zone]:
+                            r, g, b = colors[(i * 3 + zone) % len(colors)]
+                            red, green, blue = red + r * amount, green + g * amount, blue + b * amount
+                clear = 255 - solid
+                for i, value in enumerate((red, green, blue)):
+                    line[at + i] = (line[at + i] * solid + min(255, value // 255) * clear) // 255
+                line[at + 3] = 255
+    return [bytes(line) for line in lines]
+
+
+def png(lines):
+    """PNG bytes for lines of RGBA."""
     def chunk(name, body):
         return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    size = struct.pack(">IIBBBBB", len(lines[0]) // 4, len(lines), 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size)
             + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + line for line in lines), 3)) + chunk(b"IEND", b""))

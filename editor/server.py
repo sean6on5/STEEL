@@ -1,8 +1,10 @@
 """Local web server behind the editor window. Only this computer can reach it."""
 
+import hashlib
 import html
 import json
 import os
+import re
 import secrets
 import struct
 import subprocess
@@ -18,6 +20,7 @@ from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
 from .fhm import PREPARED, Library, fold
+from .gamefiles import KINDS, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
 
@@ -41,7 +44,7 @@ class Unsaved(Exception):
 
 
 def pick_file(mode, start_dir, name=""):
-    """Path chosen in the system's Open or Save dialog, or None if it was cancelled."""
+    """Path chosen in the system's Open, Save or folder dialog, or None if it was cancelled."""
     package_root = str(Path(__file__).parent.parent)
     result = subprocess.run(
         [sys.executable, "-m", "editor.pick_file", mode, start_dir, name],
@@ -66,6 +69,7 @@ class Editor:
         self.career = None
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
         self.lock = threading.RLock()
+        self.read_game()
 
     # ── Files ──────────────────────────────────────────────────────────────
 
@@ -80,6 +84,7 @@ class Editor:
                 raise Unsaved("Save your changes first, or open the other roster without them.")
             roster = Roster(path)
             self.roster = roster
+            self.read_game()
             self.career = Career(roster.db) if Career.has_stats(roster.db) else self._load_career(
                 self.settings.career())
             self.settings.add_recent(path)
@@ -149,6 +154,52 @@ class Editor:
                 return str(place / "nhlng.db")
         return None
 
+    # ── Game files ─────────────────────────────────────────────────────────
+
+    def read_game(self):
+        """Looks at the game folders again, as a modder can add files at any time."""
+        folders = self.settings.folders()
+        self.game = GameFiles(folders.get("mod"), folders.get("original"))
+        self.league_names = self.game.leagues()
+
+    def set_folder(self, kind, path=None):
+        """Remembers a game folder. No path asks for one, and an empty one forgets it."""
+        if kind not in KINDS:
+            raise LookupError
+        if path is None:
+            now = self.settings.folders()
+            path = self.picker("folder", now.get(kind) or next(iter(now.values()), str(Path.home())),
+                               f"Choose the folder with the files of {KINDS[kind]}")
+            if not path:
+                return False
+        path = path.strip().strip('"')
+        if path:
+            path = os.path.abspath(path)
+            game_root(path)
+        with self.lock:
+            self.settings.set_folder(kind, path)
+            self.read_game()
+        return True
+
+    def folders(self):
+        """What the start screen says about both folders."""
+        paths = self.settings.folders()
+        return [{"kind": kind, "path": paths.get(kind, ""), "problem": self.game.problems.get(kind),
+                 "found": self.game.summary(kind) if self.game.roots.get(kind) else None} for kind in KINDS]
+
+    def picture(self, kind, number, extra=None):
+        """(a function that draws it, stamp) from the game's own files, or else from the folders beside the editor. None if neither has it."""
+        game, key = self.game, int(number) if extra is None else (int(number), int(extra))
+        def beside():
+            return gear.picture(kind, number) if extra is None else None
+        if (kind == "mask") == (extra is not None) and (stamp := game.look(kind, key)):
+            return (lambda: game.picture(kind, key) or beside()), stamp
+        png = beside()
+        return ((lambda: png), hashlib.sha1(png).hexdigest()) if png else None
+
+    def texture(self, kind, number):
+        return (self.game.texture(kind, int(number)) if number.isdecimal() else None) or gear.texture(kind, number)
+
     def open_roster(self):
         if not self.roster:
             raise EditError("No roster is open.")
@@ -156,6 +207,7 @@ class Editor:
 
     def state(self):
         return {
+            "folders": self.folders(),
             "file": _describe(self.roster.db.path) if self.roster else None,
             "recent": [_describe(p) for p in self.settings.recent()],
             "unsaved": [os.path.basename(db.path) for db in self.dirty()],
@@ -365,29 +417,37 @@ def make_server(editor, port=0):
                 self._error(404, "Not found.")
 
         def _picture(self, parts):
-            png = gear.picture(*parts) if len(parts) == 2 else None
-            if png:
-                self._send(200, png, "image/png", cache="max-age=3600")
+            m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?", "/".join(parts))
+            found = editor.picture(*m.groups()) if m else None
+            if not found:
+                return self._error(404, "No picture.")
+            draw, stamp = found
+            # The browser asks every time, so a picture changes as soon as its file does.
+            tag = f'"{hashlib.sha1(stamp.encode()).hexdigest()}"'
+            if self.headers.get("If-None-Match") == tag:
+                return self._send(304, b"", "image/png", cache="no-cache", headers=[("ETag", tag)])
+            if png := draw():
+                self._send(200, png, "image/png", cache="no-cache", headers=[("ETag", tag)])
             else:
                 self._error(404, "No picture.")
 
         def _texture(self, parts):
-            found = gear.texture(*parts) if len(parts) == 2 else None
+            found = editor.texture(*parts) if len(parts) == 2 else None
             if found:
-                name, width, height, pixels = found
-                self._send(200, pixels, "application/octet-stream",
-                           headers=[("X-Texture", f"{name} {width} {height}")])
+                self._send(200, found.pixels, "application/octet-stream",
+                           headers=[("X-Texture", f"{found.kind} {found.width} {found.height}")])
             else:
                 self._error(404, "No preview for this one.")
 
         def _get(self, parts, query):
             match parts:
                 case ["state"]:
+                    editor.read_game()
                     return editor.state()
                 case ["index"]:
-                    return editor.open_roster().index()
+                    return editor.open_roster().index(editor.league_names)
                 case ["schema"]:
-                    return editor.open_roster().schema()
+                    return editor.open_roster().schema(editor.game)
                 case ["player", number]:
                     return editor.open_roster().player(int(number))
                 case ["career", number]:
@@ -418,6 +478,8 @@ def make_server(editor, port=0):
                 case ["open"]:
                     editor.open(body["path"], bool(body.get("discard")))
                     return {"opened": True, **editor.state()}
+                case ["folder", kind]:
+                    return {"chosen": editor.set_folder(kind, body.get("path")), **editor.state()}
                 case ["save"]:
                     editor.save(bool(body.get("force")))
                     return editor.state()
@@ -448,7 +510,7 @@ def make_server(editor, port=0):
             except LookupError as ex:
                 self._error(404 if type(ex) is LookupError else 400,
                             "Not found." if type(ex) is LookupError else "Bad request.")
-            except (RosterError, EditError) as ex:
+            except (RosterError, EditError, FolderError) as ex:
                 self._error(422, str(ex))
             except (Unsaved, ChangedOnDisk) as ex:
                 self._json({"error": str(ex), "confirm": True}, 409)

@@ -30,9 +30,16 @@ button.link:hover { text-decoration: underline; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px; }
 #file { flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); }
 #problem { margin: 0; padding: 8px; background: #fde7e9; border-block: 1px solid #d13438; }
+.folders { display: grid; gap: 16px; max-width: 860px; }
+.folders p { margin: 0; }
+.folder { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.folder > label { flex: 0 0 136px; }
+.folder > input { flex: 1 1 260px; min-width: 0; height: 28px; padding: 0 6px; background: var(--panel); border: 1px solid var(--edge); }
+.folder > p { flex-basis: 100%; }
 #start { flex: 1; padding: 16px 8px; background: var(--panel); border-top: 1px solid var(--edge); }
 #start h1 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 #start ul { margin: 0; padding: 0; list-style: none; }
+#start ul + h1 { margin-top: 24px; }
 #start li { padding: 4px 0; }
 #start li span { margin-left: 8px; color: var(--quiet); }
 #editor { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px; }
@@ -89,10 +96,17 @@ dialog input:is([type="search"], [type="number"]) {
 .check input { margin: 0; }
 .unit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .unit > input { flex: 1 1 60px; width: 60px; }
-.eyes, .with-picture { display: flex; align-items: center; gap: 8px; }
-.eyes select, .with-picture select { flex: 1; }
+.eyes { display: flex; align-items: center; gap: 8px; }
+.eyes select { flex: 1; }
 .eye img { display: block; width: 36px; height: 28px; }
-.gear img { display: block; width: auto; height: 56px; }
+.gear { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; }
+.gear:empty { display: none; }
+.gear figure { margin: 0; }
+.gear img { display: block; max-width: 100%; height: 112px; }
+.gear figcaption { color: var(--quiet); }
+.card { margin-top: 8px; }
+.card img { display: block; height: 160px; }
+.card p { margin: 0; }
 .head { display: flex; align-items: center; gap: 8px; height: auto; padding: 4px 8px; border-radius: 0; text-align: left; }
 .head > img, .head .blank, .head .face { width: 70px; height: 54px; flex: none; }
 .face { display: block; position: relative; overflow: hidden; aspect-ratio: 140 / 108; }

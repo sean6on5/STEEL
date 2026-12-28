@@ -12,8 +12,9 @@ stick/, skate/  game textures, such as stick/texlib_61.rpsgl
 import csv
 import re
 import struct
-import zlib
 from pathlib import Path
+
+from . import archives, images
 
 HOME = Path(__file__).resolve().parent.parent
 
@@ -27,9 +28,6 @@ FALLBACK = {
 FACES = "named player heads"
 # Create-a-player heads have numbers from here up. They have proper portraits in createplayer/head.
 CREATED_HEADS = 30000
-FORMATS = {0x83F1: ("DXT1", 8), 0x83F2: ("DXT3", 16), 0x83F3: ("DXT5", 16)}
-RECORD = b"\x00\x01\x00\x30"
-MAX_TEXTURE = 64 * 1024 * 1024
 
 
 def _year(text):
@@ -143,67 +141,11 @@ def textures(home=HOME):
             for kind in ("stick", "skate")}
 
 
-def _unpack(data):
-    """Undoes the game's chunkzip compression."""
-    if data[:8] != b"chunkzip":
-        return data
-    first, second = struct.unpack_from(">II", data, 8)
-    aligned = first <= 2
-    if aligned:
-        size, _, chunks = struct.unpack_from(">III", data, 12)
-        offset = 40
-    else:
-        size, chunks, offset = first, -(-first // second), 16
-    if size > MAX_TEXTURE:
-        raise ValueError("too big")
-    out = bytearray()
-    for _ in range(chunks):
-        while aligned and offset % 16 != 8:
-            offset += 8
-        length, = struct.unpack_from(">I", data, offset)
-        offset += 8 if aligned else 4
-        chunk = data[offset:offset + length]
-        offset += length
-        try:
-            out += zlib.decompressobj(-15).decompress(chunk, MAX_TEXTURE)
-        except zlib.error:
-            out += zlib.decompressobj().decompress(chunk, MAX_TEXTURE)
-    return bytes(out[:size])
-
-
-def _first_texture(data):
-    """(format, width, height, pixels) of the first texture in a texlib file."""
-    start = 0x3A0
-    if data[start:start + 4] != RECORD:
-        start = next((i for i in range(0x100, min(len(data), 0x2000), 4) if data[i:i + 4] == RECORD), None)
-    if start is None:
-        return None
-    gpu = struct.unpack_from(">I", data, 0x44)[0] if data[:4] == b"\x89RW4" else 0x500
-    before = 0
-    while data[start:start + 4] == RECORD and start + 0x30 <= len(data):
-        description = struct.unpack_from(">I", data, start + 4)[0] + 0x18
-        end, = struct.unpack_from(">I", data, start + 0x1C)
-        if description + 0x20 <= len(data):
-            code, = struct.unpack_from(">H", data, description + 0x0A)
-            width, height = struct.unpack_from(">HH", data, description + 0x18)
-            if code in FORMATS and 0 < width <= 4096 and 0 < height <= 4096:
-                name, block = FORMATS[code]
-                size = -(-width // 4) * -(-height // 4) * block
-                # Some files list sizes that only make sense from the header's own offset.
-                offset = before + (gpu if end - before < size // 4 else 0x500)
-                pixels = data[offset:offset + size]
-                if len(pixels) == size:
-                    return name, width, height, pixels
-        before = end
-        start += 0x30
-    return None
-
-
 def texture(kind, number, home=HOME):
-    """The texture for one stick or skate, still DXT-compressed. The page decodes it."""
+    """The texture for one stick or skate as the game stores it, or None."""
     if kind not in ("stick", "skate") or not number.isdecimal():
         return None
     try:
-        return _first_texture(_unpack((home / kind / f"texlib_{int(number)}.rpsgl").read_bytes()))
-    except (OSError, ValueError, struct.error, zlib.error):
+        return images.read(archives.unpack((home / kind / f"texlib_{int(number)}.rpsgl").read_bytes()))
+    except (OSError, ValueError, IndexError, struct.error):
         return None

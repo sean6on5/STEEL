@@ -6,9 +6,11 @@ import threading
 import unittest
 from pathlib import Path
 
+from editor.gamefiles import CARDS
 from editor.server import Editor, make_server
 from editor.settings import Settings
 from tests.make_roster import write_career_file, write_roster
+from tests.test_gamefiles import card, language
 
 
 class ServerTest(unittest.TestCase):
@@ -105,6 +107,33 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, answer["file"]["name"], answer["unsaved"]), (200, "New.db", []))
         self.assertEqual(Path(self.roster).read_bytes(), original)
 
+    def test_game_folders(self):
+        root = self.folder / "game" / "USRDIR"
+        file = root / CARDS / "p0_4000" / "p7.big"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(card((255, 0, 0, 255)))
+        (root / "fe" / "loc").mkdir()
+        (root / "fe" / "loc" / "nhl_eng_us.db").write_bytes(
+            language({"NHL": "2020s", "SMLIIGA": "Unavailable", "QMJHL": "Unavailable"}))
+        self.post("/api/open", {"path": self.roster})
+        self.assertEqual(self.request("GET", "/picture/card/7")[0], 404)
+        self.assertEqual(self.post("/api/folder/mod", {"path": str(self.folder)})[0], 422)
+        self.assertEqual(self.post("/api/folder/csv", {"path": str(root)})[0], 404)
+        status, answer = self.post("/api/folder/mod", {"path": f'"{root.parent}"'})  # as Windows copies a path
+        self.assertEqual((status, answer["chosen"], answer["folders"][0]["found"]["cards"]), (200, True, 1))
+        self.assertEqual(self.request("GET", "/picture/card/7")[0], 200)
+        self.assertEqual(self.json("GET", "/api/schema")[1]["pictures"]["card"], [7])
+        self.assertEqual([league["name"] for league in self.json("GET", "/api/index")[1]["leagues"]],
+                         ["2020s", "Unavailable (QMJHL)", "Unavailable (Liiga)", "Added league 22"])
+        self.assertEqual(Settings(self.settings_path).folders(), {"mod": str(root.parent)})
+        # A folder that went away is still remembered.
+        file.parents[6].rename(self.folder / "away")
+        mod = self.json("GET", "/api/state")[1]["folders"][0]
+        self.assertEqual((mod["path"], mod["found"], bool(mod["problem"])), (str(root.parent), None, True))
+        self.assertFalse(self.post("/api/folder/mod", {})[1]["chosen"])  # the dialog was cancelled
+        self.assertEqual(self.post("/api/folder/mod", {"path": ""})[1]["folders"][0]["path"], "")
+        self.assertEqual(Settings(self.settings_path).folders(), {})
+
     def test_bad_requests(self):
         for body in ("", "[]", "{}", "not json", '{"path": 5}'):
             self.assertEqual(self.json("POST", "/api/open", body)[0], 400, body)
@@ -116,7 +145,7 @@ class ServerTest(unittest.TestCase):
 
     def test_only_listed_files_are_served(self):
         self.assertEqual(self.request("GET", "/app.js")[0], 200)
-        for path in ("/../server.py", "/picture/head/..", "/picture/../1", "/picture/head/x", "/picture/head",
+        for path in ("/../server.py", "/picture/head/..", "/picture/../1", "/picture/head/x", "/picture/mask/1_", "/picture/head",
                      "/api/texture/stick/x", "/api/texture/csv/1", "/api/nothing"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
 

@@ -396,6 +396,7 @@ function arenaData(a) {
 // ── Opening a roster ───────────────────────────────────────────────────────
 
 async function loadRoster() {
+  $("game-files").hidden = !state.file; // the start screen has them already
   const [index, lists] = state.file ? await Promise.all([api("/api/index"), api("/api/schema")]) : [];
   db = index ? prepare(index) : null;
   handPicked = { picks: new Map(), done: new Map() };
@@ -414,19 +415,73 @@ async function loadRoster() {
     el("ul", {}, state.recent.map((r) => el("li", {},
       el("button", { type: "button", class: "link", title: r.path, onclick: () => openRoster(r.path) }, r.name),
       el("span", {}, r.folder)))),
-  ] : ["Open a roster .db file to start."]));
+  ] : ["Open a roster .db file to start."]), el("h1", {}, "Game files"), gameFolders());
 }
 
-/** Gets the lists again after a player was added or replaced, and shows that player. */
-async function reloadPlayers(id) {
+// ── The person's own game ──────────────────────────────────────────────────
+
+const FOLDERS = { mod: "Your mod files", original: "Original game files" };
+
+/** Fields for the folders with the mod and the original game. `changed` runs when one of them did. */
+function gameFolders(changed = () => {}) {
+  const node = el("div", { class: "folders" });
+  const draw = () => node.replaceChildren(
+    el("p", {}, "Player cards, faces, equipment and league names come from your mod, and from the original game where your mod has none. "
+      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders."),
+    ...state.folders.map(({ kind, path, problem, found }) => {
+      const input = el("input", { type: "text", id: `folder-${kind}`, spellcheck: "false", placeholder: "No folder chosen",
+        onchange: () => choose(kind, input.value) });
+      input.value = path;
+      return el("div", { class: "folder" },
+        el("label", { for: input.id }, FOLDERS[kind]), input,
+        el("button", { type: "button", onclick: () => choose(kind) }, "Choose…"),
+        path && el("button", { type: "button", onclick: () => choose(kind, "") }, "Clear"),
+        problem ? el("p", { class: "warn" }, problem) : found && el("p", { class: "quiet" }, foundText(found)));
+    }));
+  const choose = async (kind, path) => {
+    try {
+      const answer = await api(`/api/folder/${kind}`, path === undefined ? {} : { path });
+      showProblem(null);
+      state.folders = answer.folders;
+      if (answer.chosen) await changed();
+    } catch (error) {
+      showProblem(error);
+      if (path !== undefined) return node.querySelector(`#folder-${kind}`).select();
+    }
+    draw();
+  };
+  draw();
+  return node;
+}
+
+function foundText({ cards, faces, gear, names }) {
+  const parts = [[cards, "player card"], [faces, "player face"], [gear, "equipment texture"]]
+    .filter(([n]) => n).map(([n, what]) => `${number(n)} ${what}${n === 1 ? "" : "s"}`);
+  if (names) parts.push("league names");
+  return parts.length ? `Found ${new Intl.ListFormat("en").format(parts)}.` : "No player cards, faces, equipment or league names here.";
+}
+
+/** The same folders while a roster is open. */
+async function changeFolders() {
+  await queue;
+  let again = false;
+  await dialog("Game files", gameFolders(() => { again = true; }), [{ label: "Done", main: true, give: () => true }], { wide: true, only: true });
+  if (again) reloadLists().catch(showProblem);
+}
+$("game-files").addEventListener("click", changeFolders);
+
+/** Gets the lists again, and shows one player, team or arena: the one on screen, or a player that was just added. */
+async function reloadLists(name = current, id = views[name]?.row?.item.id) {
   const [index, lists] = await Promise.all([api("/api/index"), api("/api/schema")]);
   db = prepare(index);
   schema = lists;
   sheet = null;
-  const tab = views.players?.tab;
+  const tab = views[name]?.tab;
   views = {};
-  goTo("players", db.player.get(id));
-  if (tab) { views.players.tab = tab; showDetail(); }
+  const item = db[SECTIONS[name].one].get(id);
+  if (!item) return showSection(name);
+  goTo(name, item);
+  if (tab) { views[name].tab = tab; showDetail(); }
 }
 
 let opening = false;

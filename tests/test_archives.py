@@ -21,15 +21,15 @@ def eb(files):
     folders = sorted({folder for folder, _ in files})
     names = 0x30 + 16 * len(files)
     folders_at = (names + 32 * len(files) + 15) & ~15
-    at = (folders_at + 32 * len(folders) + 15) & ~15
+    at = (folders_at + 64 * len(folders) + 15) & ~15
     entries, texts, body = b"", b"", b""
     for (folder, name), data in files.items():
         entries += struct.pack(">IIII", (at + len(body)) // 16, 0, len(data), 0)
         texts += (struct.pack(">H", folders.index(folder)) + name.encode()).ljust(32, b"\0")
         body += data + bytes(-len(data) % 16)
-    head = b"EB\0\3" + struct.pack(">III", len(files), 0, names) + bytes(4) + struct.pack(">BBH", 32, 32, len(folders))
+    head = b"EB\0\3" + struct.pack(">III", len(files), 0, names) + bytes(4) + struct.pack(">BBH", 32, 64, len(folders))
     out = (head.ljust(0x30, b"\0") + entries + texts).ljust(folders_at, b"\0")
-    return (out + b"".join(f.encode().ljust(32, b"\0") for f in folders)).ljust(at, b"\0") + body
+    return (out + b"".join(f.encode().ljust(64, b"\0") for f in folders)).ljust(at, b"\0") + body
 
 
 class ArchivesTest(unittest.TestCase):

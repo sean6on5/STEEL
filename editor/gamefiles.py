@@ -1,0 +1,386 @@
+"""Finds pictures and names in the game's own files: the person's mod first, then the original game.
+
+Both folders are only ever read. Each can be a USRDIR folder or the folder around it, from the PS3 or
+Xbox 360 game, with its files loose, still in .big archives, or both.
+"""
+
+import os
+import re
+import struct
+from functools import lru_cache
+from pathlib import Path
+
+from . import archives, images
+
+KINDS = {"mod": "your mod", "original": "the original game"}
+TEXTURES = (".rpsgl", ".rx2")  # PS3 and Xbox 360
+ART = "fe/ion/artassets"
+CARDS = f"{ART}/playerheads"
+LANGUAGE = "fe/loc/nhl_eng_us.db"
+# Create-a-player heads have numbers from here up. They have proper portraits. Below it, the game wears the face.
+CREATED_HEADS = 30000
+# Mask styles that wear the paint of another style.
+SAME_PAINT = {8: 0}
+# Stands in for the player's own colors on gear that has no picture in the menus.
+COLORS = [(235, 235, 235), (40, 40, 44), (150, 152, 158)]
+
+# Where each kind of picture is: the file in the menus, then the texture players wear.
+# {} is the item's number. Gear that is dyed has a texture with the details and up to three color masks.
+MENU = {
+    "head": f"{ART}/createplayer/head/head{{}}",
+    "eyecolor": f"{ART}/createplayer/eyecolor/eyecolor{{}}",
+    "pads": f"{ART}/createplayer/pads/pads{{}}",
+    "blocker": f"{ART}/createplayer/blocker/blocker{{}}",
+    "trapper": f"{ART}/createplayer/trapper/trapper{{}}",
+    "goaliestick": f"{ART}/createplayer/goaliestick/goaliestick{{}}",
+    "gloves": f"{ART}/createplayer/gloves/gloves{{}}",
+    "helmet": f"{ART}/createplayer/helmet/helmet{{}}",
+}
+DYED = {
+    "pads": ("rendering/goaliepad/goaliepad_{}_0_dm", "rendering/goaliepad/goaliepad_{}_{}_tm"),
+    "blocker": ("rendering/blocker/blocker_0_{}_0_dm", "rendering/blocker/blocker_0_{}_{}_tm"),
+    "trapper": ("rendering/trapper/trapper_0_{}_0_dm", "rendering/trapper/trapper_0_{}_{}_tm"),
+    "goaliestick": ("rendering/goaliestick/goaliestick_{}_dm", "rendering/goaliestick/goaliestick_{}_tm"),
+    "gloves": ("rendering/glove/glove_{}_0_dm", "rendering/glove/glove_{}_{}_tm"),
+    "helmet": ("rendering/helmet/helmet_0_{}_0_dm", "rendering/helmet/helmet_0_{}_tm"),
+}
+WORN = {
+    "head": "rendering/player/texlib_{}",
+    "stick": "rendering/playerstick/texlib_{}",
+    "skate": "rendering/skate/texlib_{}",
+}
+MASK = "rendering/goaliehelmet/goaliehelmet_{}_{}_cm"
+
+# The game's name for each group of teams (Teams.iIBl), under every key it uses, with what the original says.
+# A mod may rename only some of them, so the first one that isn't the original's counts.
+LEAGUE_KEYS = {
+    0: {"NHL": "NHL", "TXT_NHL": "NHL"},
+    7: {"ahl": "AHL", "TXT_AHL": "AHL"},
+    20: {"OHL": "OHL", "TXT_OHL": "OHL"},
+    31: {"WHL": "WHL", "TXT_WHL": "WHL"},
+    27: {"QMJHL": "QMJHL", "TXT_QMJHL": "QMJHL"},
+    18: {"elitserien": "SHL", "TXT_ELITE_LEAGUE_ABBREV": "SHL"},
+    16: {"SMLIIGA": "Liiga", "CHTM_LEAGUE_FINNISH": "Liiga"},
+    17: {"DEL": "DEL", "TXT_LEAGUE_DEL": "DEL"},
+    15: {"TXT_LEAGUE_SWISS_LEAGUE": "National League", "National": "National"},
+    14: {"TXT_LEAGUE_O2_EXTRALIGA": "Extraliga ledniho hokeje"},
+    19: {"Norway": "Norway", "TXT_LEAGUE_NORWAY": "Norway"},
+    38: {"International": "International", "TXT_INTERNATIONAL": "International"},
+}
+
+
+class FolderError(Exception):
+    """That folder can't be used. The message is written for the person."""
+
+
+# ── Places files can be ────────────────────────────────────────────────────
+
+class _Loose:
+    def __init__(self, root):
+        self.root = root
+        self.lists = {}
+
+    def list(self, folder):
+        """{name in lowercase: path}"""
+        if folder not in self.lists:
+            try:
+                with os.scandir(self.root / folder) as entries:
+                    self.lists[folder] = {e.name.lower(): e.path for e in entries}
+            except OSError:
+                self.lists[folder] = {}
+        return self.lists[folder]
+
+    def read(self, folder, name):
+        with open(self.list(folder)[name], "rb") as f:
+            return f.read(archives.MAX_SIZE)
+
+    def stamp(self, folder, name):
+        path = self.list(folder)[name]
+        info = os.stat(path)
+        return f"{path}|{info.st_mtime_ns}|{info.st_size}"
+
+
+class _Packed:
+    def __init__(self, path):
+        self.archive = archives.Archive(path)
+        info = os.stat(path)
+        self.id = f"{path}|{info.st_mtime_ns}|{info.st_size}"
+        self.folders = {}
+        for name in self.archive.files:
+            folder, _, file = name.rpartition("/")
+            self.folders.setdefault(folder, {})[file] = name
+
+    def list(self, folder):
+        return self.folders.get(folder.lower(), {})
+
+    def read(self, folder, name):
+        return self.archive.read(self.list(folder)[name])
+
+    def stamp(self, folder, name):
+        return f"{self.id}|{folder}/{name}"
+
+
+def _is_game(folder):
+    return (folder / "fe").is_dir() or (folder / "rendering").is_dir() or any(
+        (folder / name).is_file() for name in ("cache.big", "cacheboot.big", "patch.big"))
+
+
+def game_root(path):
+    """The folder with the game's files in it, at or just below the chosen one."""
+    path = Path(path)
+    for folder in (path, path / "USRDIR", path / "PS3_GAME" / "USRDIR"):
+        if _is_game(folder):
+            return folder
+    raise FolderError(f"There are no game files in {path.name or path}. Choose the folder that has "
+                      "the game's fe and rendering folders or its .big files in it, such as USRDIR.")
+
+
+def _places(root):
+    """Loose files win over archives, and the title update over the original disc."""
+    found = [_Loose(root)]
+    try:
+        packed = sorted(root.glob("*.big"), key=lambda p: (p.name.lower() != "patch.big", p.name.lower()))
+        updates = sorted((p for p in root.glob("Title Update*") if p.is_dir()), key=lambda p: p.name, reverse=True)
+    except OSError:
+        packed, updates = [], []
+    for path in packed:
+        try:
+            found.append(_Packed(path))
+        except (OSError, ValueError):
+            pass  # an archive of another kind, or one we don't know
+    return [place for update in updates if _is_game(update) for place in _places(update)] + found
+
+
+# ── Names ──────────────────────────────────────────────────────────────────
+
+def language(data, keys):
+    """The text for some keys, from one of the game's language databases. Keys match in any case."""
+    if data[:2] != b"DB":
+        raise ValueError("not a database")
+    tables, = struct.unpack_from(">I", data, 16)
+    start = 24 + tables * 8 + struct.unpack_from(">I", data, 28)[0]
+    size, = struct.unpack_from(">I", data, start + 8)
+    most, count = struct.unpack_from(">HH", data, start + 20)
+    records = start + 40 + data[start + 28] * 16
+    tree = records + most * size  # the texts follow it, packed with this Huffman tree
+
+    def text(offset, prefix):
+        at = tree + offset
+        length = int.from_bytes(data[at:at + prefix], "big")
+        at += prefix
+        out, bit = bytearray(), 0
+        while len(out) < length:
+            node = 0
+            while True:
+                side = data[at + (bit >> 3)] >> 7 - (bit & 7) & 1
+                bit += 1
+                node, letter = data[tree + node * 4 + side * 2], data[tree + node * 4 + side * 2 + 1]
+                if not node:
+                    out.append(letter)
+                    break
+        return out.decode("utf-8", errors="replace")
+
+    wanted = {key.lower(): key for key in keys}
+    lengths = {len(key) for key in keys}
+    found = {}
+    for i in range(count):
+        name, body = struct.unpack_from(">II", data, records + i * size)
+        if data[tree + name] in lengths and (key := wanted.get(text(name, 1).lower())):
+            found[key] = text(body, 2)
+    return found
+
+
+# ── Pictures ───────────────────────────────────────────────────────────────
+
+class GameFiles:
+    """The mod and the original game together. Every picture comes from the mod if it has one."""
+
+    def __init__(self, mod=None, original=None):
+        self.roots, self.problems = {}, {}
+        self.places = []  # (kind, place), the ones to use first at the start
+        for kind, path in (("mod", mod), ("original", original)):
+            try:
+                self.roots[kind] = path and game_root(path)
+            except FolderError as ex:
+                self.problems[kind] = str(ex)
+            if self.roots.get(kind):
+                self.places += [(kind, place) for place in _places(self.roots[kind])]
+        self._cards = [(place, self._card_files(place)) for _, place in self.places]
+        self._draw = lru_cache(maxsize=600)(self._draw)
+        self._remade = lru_cache(maxsize=None)(self._remade)
+
+    def __bool__(self):
+        return bool(self.places)
+
+    @staticmethod
+    def _card_files(place):
+        """{card number: (folder, file)}"""
+        found = {}
+        for bucket in sorted(place.list(CARDS)) if isinstance(place, _Loose) else sorted(
+                folder.rpartition("/")[2] for folder in place.folders if folder.startswith(CARDS + "/")):
+            folder = f"{CARDS}/{bucket}"
+            for name in place.list(folder):
+                if m := re.fullmatch(r"p(\d+)\.big", name):
+                    found.setdefault(int(m.group(1)), (folder, name))
+        return found
+
+    @staticmethod
+    def _numbers(place, pattern, endings):
+        folder, _, name = pattern.rpartition("/")
+        shape = re.compile(re.escape(name).replace(r"\{\}", r"(\d+)") + f"(?:{'|'.join(map(re.escape, endings))})")
+        return {tuple(map(int, m.groups())) for m in map(shape.fullmatch, place.list(folder)) if m}
+
+    def available(self):
+        """The numbers that have a picture, for each kind. Masks are listed as "style_paint"."""
+        found = {kind: set() for kind in (*MENU, *WORN)}
+        dyed = {kind: [(set(), pattern) for pattern in patterns] for kind, patterns in DYED.items()}
+        masks = set()
+        for _, place in self.places:
+            for kind, pattern in MENU.items():
+                found[kind] |= {n for n, in self._numbers(place, pattern, (".big",))}
+            for kind, pattern in WORN.items():
+                found[kind] |= {n for n, in self._numbers(place, pattern, TEXTURES)}
+            for parts in dyed.values():
+                for part, pattern in parts:
+                    part |= {n for n, *zone in self._numbers(place, pattern, TEXTURES) if not any(zone)}
+            masks |= self._numbers(place, MASK, TEXTURES)
+        for kind, parts in dyed.items():
+            found[kind] |= set.intersection(*(part for part, _ in parts))
+        masks |= {(style, paint) for style, other in SAME_PAINT.items() for used, paint in masks if used == other}
+        return {**{kind: sorted(numbers) for kind, numbers in found.items() if numbers},
+                "card": sorted(set().union(*(cards for _, cards in self._cards))),
+                "mask": [f"{style}_{paint}" for style, paint in sorted(masks)]}
+
+    def _file(self, path, endings, only=None):
+        """(place, folder, name) of a file, from the first place that has it, or None. `only` looks in one game."""
+        folder, _, name = path.rpartition("/")
+        for kind, place in self.places:
+            if only and kind != only:
+                continue
+            have = place.list(folder)
+            for ending in endings:
+                if name + ending in have:
+                    return place, folder, name + ending
+        return None
+
+    def _find(self, kind, number):
+        """(how to draw it, the files it needs), or None if neither game has it."""
+        if kind == "card":
+            return next((("menu", [(place, *cards[number])]) for place, cards in self._cards if number in cards), None)
+        if kind == "mask":
+            style, paint = number
+            file = self._file(MASK.format(style, paint), TEXTURES) or (
+                self._file(MASK.format(SAME_PAINT[style], paint), TEXTURES) if style in SAME_PAINT else None)
+            return ("worn", [file]) if file else None
+        menu = kind in MENU and self._file(MENU[kind].format(number), (".big",))
+        worn = kind in WORN and self._file(WORN[kind].format(number), TEXTURES)
+        if worn and (not menu or number < CREATED_HEADS):
+            return "worn", [worn]
+        if kind in DYED and (not menu or self._remade(kind, number)):
+            details, mask = DYED[kind]
+            files = [self._file(details.format(number), TEXTURES),
+                     *(self._file(mask.format(number, i), TEXTURES) for i in range(3 if mask.count("{}") == 2 else 1))]
+            if files[0] and files[1]:
+                return "dyed", [file for file in files if file]
+        return ("menu", [menu]) if menu else None
+
+    def _remade(self, kind, number):
+        """Whether the mod changed gear but left the original's menu picture of it, which now shows something else."""
+        if self._file(MENU[kind].format(number), (".big",), "mod"):
+            return False
+        for path in (part.format(number, 0) for part in DYED[kind]):
+            mod, original = (self._file(path, TEXTURES, which) for which in ("mod", "original"))
+            if mod and self._bytes(mod) != (original and self._bytes(original)):
+                return True
+        return False
+
+    @staticmethod
+    def _bytes(file):
+        place, folder, name = file
+        try:
+            return archives.unpack(place.read(folder, name))
+        except (OSError, ValueError, IndexError, struct.error):
+            return None
+
+    def look(self, kind, number):
+        """Text that changes when the files behind a picture do. None if there is no picture."""
+        found = self._find(kind, number)
+        if not found:
+            return None
+        try:
+            return "&".join(place.stamp(folder, name) for place, folder, name in found[1])
+        except OSError:
+            return None
+
+    def picture(self, kind, number):
+        """PNG bytes, or None."""
+        looked = self.look(kind, number)
+        return self._draw(kind, number, looked) if looked else None
+
+    def _draw(self, kind, number, stamp):
+        how, files = self._find(kind, number)
+        try:
+            data = [archives.unpack(place.read(folder, name)) for place, folder, name in files]
+            if how == "menu":
+                lines = images.rows(images.read(archives.first(data[0], (b"DDS ", b"XPR2"))))
+                if kind == "eyecolor":
+                    # The eye is at the top left. The rest repeats its edge.
+                    lines = [line[:len(line) // 2] for line in lines[:len(lines) * 13 // 16]]
+                return images.png(images.trim(lines))
+            if how == "dyed":
+                details, *masks = (images.quarter(images.read(d)) for d in data)
+                return images.png(images.dyed(details, masks, COLORS))
+            return images.png(images.rows(images.read(data[0], 256, b"head_"), alpha=False))
+        except (OSError, ValueError, IndexError, struct.error):
+            return None
+
+    def texture(self, kind, number):
+        """A stick or skate texture as the game stores it, or None."""
+        found = self._find(kind, number) if kind in ("stick", "skate") else None
+        if not found:
+            return None
+        place, folder, name = found[1][0]
+        try:
+            texture = images.read(archives.unpack(place.read(folder, name)))
+        except (OSError, ValueError, IndexError, struct.error):
+            return None
+        return texture if texture.kind in images.BLOCKS else None
+
+    def leagues(self):
+        """{league group: name} for the leagues that a mod, or the original's language file, has renamed."""
+        for _, place in self.places:
+            folder, _, name = LANGUAGE.rpartition("/")
+            if name not in place.list(folder):
+                continue
+            try:
+                texts = language(archives.unpack(place.read(folder, name)),
+                                 [key for keys in LEAGUE_KEYS.values() for key in keys])
+            except (OSError, ValueError, IndexError, struct.error):
+                continue
+            names = {}
+            for group, keys in LEAGUE_KEYS.items():
+                for key, stock in keys.items():
+                    text = " ".join(re.sub("[®™]", "", texts.get(key, "")).split())
+                    if text and text != stock:
+                        names[group] = text
+                        break
+            return names
+        return {}
+
+    def faces(self):
+        """The heads whose picture is the face as the game wraps it around a head, not a portrait."""
+        return sorted({n for _, place in self.places for n, in self._numbers(place, WORN["head"], TEXTURES)
+                       if n < CREATED_HEADS})
+
+    def summary(self, kind):
+        """What one of the folders has, for the start screen."""
+        own = [place for which, place in self.places if which == kind]
+        def count(patterns, endings):
+            return sum(len(set().union(*(self._numbers(place, pattern, endings) for place in own)))
+                       for pattern in patterns)
+        return {
+            "cards": len(set().union(*(self._card_files(place) for place in own))),
+            "faces": count([WORN["head"]], TEXTURES),
+            "gear": count([WORN["stick"], WORN["skate"], MASK, *(details for details, _ in DYED.values())], TEXTURES),
+            "names": any(LANGUAGE.rpartition("/")[2] in place.list(LANGUAGE.rpartition("/")[0]) for place in own),
+        }

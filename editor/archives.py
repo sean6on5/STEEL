@@ -8,7 +8,7 @@ import struct
 import zlib
 
 MAX_SIZE = 64 * 1024 * 1024
-MAX_LIST = 32 * 1024 * 1024
+MAX_LIST = 64 * 1024 * 1024
 
 
 class ArchiveError(ValueError):
@@ -138,13 +138,39 @@ def listing(head):
     raise ArchiveError("not an archive")
 
 
+def _listing_size(start):
+    """How much of an archive to read to get its whole list of files."""
+    if start[:4] == b"BIGF":
+        return struct.unpack_from(">I", start, 12)[0]
+    if start[:2] == b"EB":
+        count, _, names = struct.unpack_from(">III", start, 4)
+        name_size, folder_size, folder_count = struct.unpack_from(">BBH", start, 20)
+        return names + count * name_size + 15 + folder_count * folder_size
+    raise ArchiveError("not an archive")
+
+
+def first(data, wanted):
+    """The first file in a small archive that begins with one of `wanted`, without its compression."""
+    for offset, size in listing(data).values():
+        inside = data[offset:offset + size]
+        if len(inside) > 5:
+            inside = unpack(inside)
+            if inside.startswith(wanted):
+                return inside
+    raise ArchiveError("nothing in it")
+
+
 class Archive:
     """An archive on disk. Files are only read when asked for."""
 
     def __init__(self, path):
         self.path = path
         with open(path, "rb") as f:
-            self.files = listing(f.read(MAX_LIST))
+            start = f.read(48)
+            if len(start) < 48:
+                raise ArchiveError("not an archive")
+            # The size in a BIGF header can leave out the last name's end.
+            self.files = listing(start + f.read(min(MAX_LIST, _listing_size(start) + 256)))
 
     def read(self, name):
         offset, size = self.files[name.lower()]

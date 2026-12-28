@@ -168,6 +168,7 @@ function askNumber(title, value, max) {
   ]);
 }
 
+/** A picture from the game, or null if there is none. `n` is a number, or for masks "style_paint". */
 function pictureOf(kind, n) {
   if (!(schema.pictures[kind] || []).includes(n)) return null;
   const img = el("img", { src: `/picture/${kind}/${n}`, alt: "", loading: "lazy" });
@@ -304,6 +305,13 @@ function personalData(p, row) {
         el("span", { class: "arrow" }, "▾"));
     });
 
+    const card = el("div", { class: "card" });
+    live(page, () => {
+      const n = valueOf(page, "card");
+      card.hidden = !schema.pictures.card || n === undefined;
+      card.replaceChildren(pictureOf("card", n) || el("p", { class: "quiet" }, `No player card p${n}.big in your game files.`));
+    });
+
     const bring = async () => { await queue; importPlayer(p); };
     return [
       el("div", { class: "row-buttons top" }, el("button", { type: "button", onclick: bring }, "Import player from FHM…")),
@@ -320,7 +328,7 @@ function personalData(p, row) {
         ["Head", head], ["Eye Color", el("span", { class: "eyes" }, control(page, "eyes"), eye)],
         "skin", ["Player Card", el("span", { class: "unit" }, control(page, "card"), control(page, "hasCard", { label: "Has a card" }))],
         ["Name Audio", schema.audio.length ? audio : control(page, "audio")],
-      ])),
+      ]), card),
     ];
   });
 }
@@ -477,8 +485,8 @@ function equipment(p) {
 }
 
 const EQUIPMENT = {
-  skater: { stick: 1, tape: 1, skates: 1, tongue: 1, gloves: 1, helmet: 1, visor: 1, tint: 1, tuck: 1, pants: 1 },
-  goalie: { pads: "pads", blocker: "blocker", trapper: "trapper", goalieStick: "goaliestick", tape: 0, mask: "mask", maskStyle: 0, tuck: 0, neck: 0 },
+  skater: { stick: 1, tape: 1, skates: 1, tongue: 1, gloves: "gloves", helmet: "helmet", visor: 1, tint: 1, tuck: 1, pants: 1 },
+  goalie: { pads: "pads", blocker: "blocker", trapper: "trapper", goalieStick: "goaliestick", tape: 0, maskStyle: 0, mask: "mask", tuck: 0, neck: 0 },
 };
 
 function skaterEquipment(page, items) {
@@ -505,8 +513,20 @@ function skaterEquipment(page, items) {
       copyButtons(page, items.map((key) => [key, about(page, key).label]))),
     some(["stick", "tape"]), preview(page, "stick", "stick"),
     some(["skates", "tongue"]), preview(page, "skates", "skate"),
-    some(["gloves", "tuck", "helmet", "pants", "visor", "tint"]),
+    some(["gloves", "tuck", "helmet", "pants", "visor", "tint"]), gearPictures(page, "skater", items),
   ];
+}
+
+/** Pictures of what a player wears, for the gear the game has them for. */
+function gearPictures(page, who, items) {
+  const node = el("div", { class: "gear" });
+  live(page, () => node.replaceChildren(...items.map((key) => {
+    const kind = EQUIPMENT[who][key];
+    if (typeof kind !== "string") return "";
+    const picture = pictureOf(kind, kind === "mask" ? `${valueOf(page, "maskStyle")}_${valueOf(page, key)}` : valueOf(page, key));
+    return picture && el("figure", {}, picture, el("figcaption", {}, about(page, key).label));
+  }).filter(Boolean)));
+  return node;
 }
 
 /** The game's texture for the chosen stick or skates. */
@@ -571,20 +591,18 @@ function decodeTexture(format, width, height, data) {
 const PARTS = { pads: "Pads", blocker: "Blocker", trapper: "Trapper", stick: "Stick" };
 
 function goalieEquipment(page, items) {
-  const line = (key) => {
-    const made = control(page, key);
-    const kind = EQUIPMENT.goalie[key];
-    if (!kind || !schema.pictures[kind]) return [about(page, key).label, made];
-    const spot = el("span", { class: "gear" });
-    live(page, () => spot.replaceChildren(pictureOf(kind, valueOf(page, key)) || ""));
-    return [about(page, key).label, el("span", { class: "with-picture" }, made, spot)];
+  // Each mask style has its own paints.
+  const paints = (all) => {
+    const fits = all.filter((o) => (schema.pictures.mask || []).includes(`${valueOf(page, "maskStyle")}_${o.value}`));
+    return fits.length ? fits : [...all];
   };
+  const line = (key) => [about(page, key).label, control(page, key, key === "mask" ? { options: paints } : {})];
   const copyable = [...items, "customColors", "customStick", "keepGear", "keepStick"]
     .filter((key) => about(page, key)).map((key) => [key, about(page, key).label]);
   const flags = (keys) => el("div", { class: "row-buttons" }, keys.map((key) => control(page, key)));
   return [
     el("div", { class: "row-buttons top" }, copyButtons(page, [...copyable, ["colors", "Colors"]])),
-    fieldsOf(page, items.filter((key) => key !== "neck").map(line)),
+    fieldsOf(page, items.filter((key) => key !== "neck").map(line)), gearPictures(page, "goalie", items),
     flags(["neck", "keepGear", "keepStick"]),
     box("Colors", flags(["customColors", "customStick"]),
       el("div", { class: "groups" }, Object.entries(PARTS).map(([part, title]) => el("div", { class: "zones" }, el("h3", {}, title),
@@ -1024,7 +1042,7 @@ async function importPlayer(selected) {
     try {
       const answer = await api("/api/fhm/import", wanted);
       showProblem(null);
-      await reloadPlayers(answer.player);
+      await reloadLists("players", answer.player);
       setUnsaved(answer.unsaved);
       note(`Imported ${nameOf(db.player.get(answer.player))} from FHM${wanted.over === null ? " as a new free agent" : ""}.`);
     } catch (error) { showProblem(error); }

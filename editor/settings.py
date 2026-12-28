@@ -1,4 +1,4 @@
-"""Remembers recently opened rosters and the career stats file between runs."""
+"""Remembers recently opened rosters, the career stats file and the game folders between runs."""
 
 import json
 import os
@@ -25,6 +25,9 @@ class Settings:
         recent, career = stored.get("recent"), stored.get("career")
         self._recent = [p for p in recent if isinstance(p, str)] if isinstance(recent, list) else []
         self._career = career if isinstance(career, str) else None
+        folders = stored.get("folders")
+        self._folders = {kind: path for kind, path in folders.items() if isinstance(path, str)} if isinstance(
+            folders, dict) else {}
 
     def recent(self):
         """Recently opened rosters that still exist."""
@@ -43,10 +46,19 @@ class Settings:
         self._career = path
         self._write()
 
+    def folders(self):
+        """The folders with game files: {"mod": path, "original": path}. A drive can be away, so they may not exist."""
+        return dict(self._folders)
+
+    def set_folder(self, kind, path):
+        self._folders = {**self._folders, kind: path} if path else {
+            k: p for k, p in self._folders.items() if k != kind}
+        self._write()
+
     def _write(self):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"recent": self._recent, "career": self._career}, indent=2),
-                                 encoding="utf-8")
+            self.path.write_text(json.dumps(
+                {"recent": self._recent, "career": self._career, "folders": self._folders}, indent=2), encoding="utf-8")
         except OSError:
             pass  # a convenience, so never block opening a roster

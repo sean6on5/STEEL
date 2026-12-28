@@ -187,10 +187,24 @@ class Roster:
             return None if stored is None else stored + f.RATING_OFFSET
         return estimate(rating, position)
 
-    def index(self):
+    def named_leagues(self, names):
+        """The leagues with the names a mod gives them: {league group: name}."""
+        renamed = {league["id"]: names[int(league["id"])] for league in self.leagues
+                   if league["id"].isdecimal() and int(league["id"]) in names}
+        shared = Counter(renamed.get(league["id"], league["name"]) for league in self.leagues)
+        out = []
+        for league in self.leagues:
+            if name := renamed.get(league["id"]):
+                # Mods often give every league they don't use the same name, so say which one it was.
+                name = f"{name} ({league['short']})" if shared[name] > 1 else name
+                league = {**league, "short": name, "name": name}
+            out.append(league)
+        return out
+
+    def index(self, league_names=None):
         """Everything the browser needs to list, search and cross-link."""
         return {
-            "leagues": self.leagues,
+            "leagues": self.named_leagues(league_names or {}),
             "teams": self.teams,
             "arenas": self.arenas,
             "players": self.players,
@@ -226,8 +240,11 @@ class Roster:
         bio = self.find(pid)
         return f"{bio.get('HdeP')} {bio.get('QbMR')}".strip()
 
-    def schema(self):
-        """Everything the page needs to draw the player tabs."""
+    def schema(self, game=None):
+        """Everything the page needs to draw the player tabs. `game` has the pictures from the person's own game."""
+        pictures = gear.pictures()
+        for kind, numbers in {**(game.available() if game else {})}.items():
+            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind != "mask" else numbers
         groups = {False: f.SKATER_RATINGS, True: f.GOALIE_RATINGS}
         return {
             **{("goalie" if goalie else "skater"): {
@@ -237,16 +254,15 @@ class Roster:
             } for goalie in (False, True)},
             "traits": gear.items("traits"),
             "audio": gear.audio(),
-            "lists": {**{name: gear.items(name) for name in (
+            "lists": {**{name: self._with_new(gear.items(name), pictures.get(form.WORN_PICTURES.get(name))) for name in (
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},
-                      **self._team_lists(), **self._worn_lists()},
-            "pictures": gear.pictures(),
-            "listPictures": form.WORN_PICTURES,
-            "textures": gear.textures(),
+                      **self._team_lists(), **self._worn_lists(pictures)},
+            "pictures": pictures,
+            "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
             "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
-            "faces": sorted(gear.faces()),
-            "heads": self._real_heads(),
+            "faces": sorted({*gear.faces(), *(game.faces() if game else [])}),
+            "heads": self._real_heads(pictures),
             "slots": {("goalie" if goalie else "skater"): len(self._slots(goalie)) for goalie in (False, True)},
         }
 
@@ -267,29 +283,37 @@ class Roster:
         """The teams a draft team can be, by their number in that field."""
         return [{"value": t["id"] + 1, "abbr": t["abbr"]} for t in self._nhl_teams()]
 
-    def _worn_lists(self):
+    @staticmethod
+    def _with_new(items, numbers):
+        """A list, and the numbers the game has that nobody has named yet."""
+        known = {item["value"] for item in items}
+        return items + [{"value": n, "label": f"#{n} (not in the lists)"} for n in numbers or [] if n not in known]
+
+    def _worn_lists(self, pictures):
         """Goalie gear by number, with how many goalies wear it and one of them as a hint."""
         rows = [(pid, r) for pid, r in self._gear[True].items() if pid in self._bios]
         best = {pid: self._overall(self._goalies.get(pid), 4) or 0 for pid, _ in rows}
         rows.sort(key=lambda row: -best[row[0]])
-        have = gear.pictures()
+        masks = [tuple(map(int, mask.split("_"))) for mask in pictures.get("mask", [])]
+        have = {**{name: pictures.get(kind, []) for name, kind in form.WORN_PICTURES.items()},
+                "goalieMaskStyle": {style for style, _ in masks}, "goalieMask": {paint for _, paint in masks}}
         lists = {}
         for name, code in form.WORN.items():
             values = [(r.get_int(code), pid) for pid, r in rows]
             count, example = Counter(v for v, _ in values), {}
             for value, pid in values:
                 example.setdefault(value, self.full_name(pid))
-            numbers = set(count) | set(have.get(form.WORN_PICTURES.get(name), []))
+            numbers = set(count) | set(have[name])
             lists[name] = [{"value": n, "label": f"#{n}" + (
                 f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
                 for n in sorted(numbers - {None})]
         return lists
 
-    def _real_heads(self):
+    def _real_heads(self, pictures):
         """Real players' heads, named by head.txt or else by who has them in this roster."""
         names = gear.face_names()
         known = set(gear.faces()) | set(names)
-        drawn = set(gear.pictures().get("head", []))
+        drawn = set(pictures.get("head", []))
         for pid, bio in self._bios.items():
             head = bio.get_int("pPaD")
             if head and (head in known or head not in drawn):
