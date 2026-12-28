@@ -12,8 +12,15 @@ from .server import Editor, make_server
 from .settings import Settings
 
 
-def open_window(url):
-    """Opens Edge or Chrome without tabs or an address bar, or else the default browser."""
+def browser_options(url, profile):
+    """A window without tabs or an address bar. It has its own browser profile, so the person's
+    extensions and sign-in stay out of it."""
+    return [f"--app={url}", "--window-size=1320,860", f"--user-data-dir={profile}", "--disable-extensions",
+            "--disable-sync", "--no-first-run", "--no-default-browser-check"]
+
+
+def open_window(url, profile):
+    """Opens Edge or Chrome in a window of its own, or else the default browser."""
     program_dirs = [os.environ.get(name) for name in
                     ("ProgramFiles(x86)", "ProgramFiles", "LocalAppData")]
     candidates = [os.path.join(d, *app) for app in
@@ -24,7 +31,7 @@ def open_window(url):
     for browser in candidates:
         if os.path.isfile(browser):
             try:
-                subprocess.Popen([browser, f"--app={url}", "--window-size=1320,860"],
+                subprocess.Popen([browser, *browser_options(url, profile)],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return
             except OSError:
@@ -39,7 +46,8 @@ def main():
     parser.add_argument("--no-window", action="store_true", help="only print the address")
     args = parser.parse_args()
 
-    editor = Editor(Settings())
+    settings = Settings()
+    editor = Editor(settings)
     if args.roster:
         try:
             editor.open(args.roster)
@@ -50,7 +58,8 @@ def main():
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{APP_NAME} is running at {url}\nClose this window to quit.", flush=True)
     if not args.no_window:
-        open_window(url)
+        local = os.environ.get("LOCALAPPDATA")
+        open_window(url, os.path.join(local, APP_NAME, "browser") if local else str(settings.path.parent / "browser"))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
