@@ -64,7 +64,7 @@ LEAGUE_KEYS = {
     17: {"DEL": "DEL", "TXT_LEAGUE_DEL": "DEL"},
     15: {"TXT_LEAGUE_SWISS_LEAGUE": "National League", "National": "National"},
     14: {"TXT_LEAGUE_O2_EXTRALIGA": "Extraliga ledniho hokeje"},
-    19: {"Norway": "Norway", "TXT_LEAGUE_NORWAY": "Norway"},
+    19: {"TXT_LEAGUE_NORWAY": "Norway", "Norway": "Norway"},
     38: {"International": "International", "TXT_INTERNATIONAL": "International"},
 }
 
@@ -361,7 +361,8 @@ class GameFiles:
             for group, keys in LEAGUE_KEYS.items():
                 for key, stock in keys.items():
                     text = " ".join(re.sub("[®™]", "", texts.get(key, "")).split())
-                    if text and text != stock:
+                    # Some files have the key itself, or most of it, where a text is missing.
+                    if text and text != stock and not key.endswith(text):
                         names[group] = text
                         break
             return names

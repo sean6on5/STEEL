@@ -174,6 +174,10 @@ class GameFilesTest(unittest.TestCase):
         self.assertEqual(self.game().leagues(), {})
         self.put(self.mod, "fe/loc/nhl_eng_us.db", language({"NHL": "NHL", "txt_nhl": "2020s", "ahl": "2010s"}))
         self.assertEqual(self.game().leagues(), {0: "2020s", 7: "2010s"})
+        self.put(self.mod, "fe/loc/nhl_eng_us.db", language(
+            {"WHL": "WHL", "TXT_WHL": "TXT_WHL", "elitserien": "SHL", "TXT_ELITE_LEAGUE_ABBREV": "ELITE_LEAGUE_ABBREV",
+             "TXT_LEAGUE_NORWAY": "1950s", "Norway": "Norway  League Text"}))
+        self.assertEqual(self.game().leagues(), {19: "1950s"})
 
     def test_folders(self):
         usrdir = self.original.parent / "BLUS31540" / "USRDIR"
