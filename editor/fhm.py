@@ -1,7 +1,8 @@
-"""Real career statistics from Franchise Hockey Manager season exports.
+"""Real players from Franchise Hockey Manager season exports: who they are, how good they were
+each season, and their career statistics.
 
 Every export holds whole careers, not just its own season. So the newest is read first,
-and older ones only add people it doesn't have. The result is kept in one small database,
+and older ones only add people it doesn't have, and everyone's ratings for that season. The result is kept in one small database,
 because reading a century of exports takes a while.
 """
 
@@ -17,10 +18,11 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import convert
 from .career import PHASES, with_totals
 
 FOLDER = "FHM Season Exports"
-VERSION = 1
+VERSION = 2
 LEAGUES = ("NHL", "AHL")
 TEAM_ROOM = 11  # letters the game has for a season's teams
 # Where nhlng.db writes a team another way than FHM does.
@@ -31,6 +33,17 @@ FIXED_TEAMS = 36
 # From 2005-06 games no longer end in ties. FHM's extra column is overtime losses from
 # then on, which the game counts as losses.
 LAST_YEAR_WITH_TIES = 2004
+# The ratings that are kept, all from 0 to 27 or so.
+SKILLS = ("g", "ld", "rd", "lw", "c", "rw", "aggression", "bravery", "determination", "leadership", "temperament",
+          "mentaltoughness", "goaliestamina", "acceleration", "agility", "balance", "speed", "stamina", "strength",
+          "fighting", "gettingopen", "passing", "puckhandling", "shootingaccuracy", "shootingrange", "offensiveread",
+          "checking", "faceoffs", "hitting", "positioning", "shotblocking", "stickchecking", "defensiveread",
+          "gpositioning", "gpassing", "gpokecheck", "blocker", "glove", "rebound", "recovery", "gpuckhandling",
+          "lowshots", "gskating", "reflexes", "shooting")
+STARS = ("ability", "potential")  # half stars, up to 5
+# People who never played in the NHL or AHL are kept if they were this good, or could be.
+PROSPECT = 2.5
+NHL_DRAFTS = ("NHL Entry Draft", "NHL Amateur Draft")
 LETTERS = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae", "Æ": "AE"})
 
 
@@ -40,7 +53,8 @@ def fold(text):
     return " ".join(re.sub(r"[^a-z ]", "", plain.replace("-", " ")).split())
 
 
-def _rows(path):
+def _lines(path):
+    """The column names, then each line that has them all."""
     try:
         raw = path.read_bytes()
     except OSError:
@@ -52,9 +66,17 @@ def _rows(path):
     lines = csv.reader(io.StringIO(text), delimiter=";", quoting=csv.QUOTE_NONE)
     # Some exports write "Team Id" where others write "TeamId".
     header = [name.replace(" ", "").lower() for name in next(lines, [])]
+    yield header
     for line in lines:
         if len(line) >= len(header) - 1:
-            yield dict(zip(header, line))
+            yield line
+
+
+def _rows(path):
+    lines = _lines(path)
+    header = next(lines, None)
+    for line in lines:
+        yield dict(zip(header, line))
 
 
 def _int(row, *names):
@@ -134,17 +156,61 @@ def _old_names(exports):
     return names
 
 
-def _read_export(folder, seen, old_names):
+def _person(row):
+    return {"first": row.get("firstname", "").strip(), "last": row.get("lastname", "").strip(),
+            "born": _iso(row.get("dateofbirth", "")),
+            "nation": row.get("nationality_one", "").strip(),
+            "bio": {"height": _int(row, "height"), "weight": _int(row, "weight"),
+                    "city": row.get("birthcity", "").strip(), "region": row.get("birthstate", "").strip(),
+                    "nations": [name for key in ("nationality_one", "nationality_two", "nationality_three")
+                                if (name := row.get(key, "").strip())],
+                    "hand": row.get("hand", "").strip()}}
+
+
+def _drafts(folder, people):
+    """Where each person was picked in the NHL draft. The last time counts."""
+    nhl = {row["draftid"] for row in _rows(folder / "draft_index.csv")
+           if row.get("draftname", "").startswith(NHL_DRAFTS)}
+    found = {}
+    for row in _rows(folder / "draft_info.csv"):
+        if row.get("playerid") in people and row.get("draftid") in nhl:
+            # The newest export misspells the team column.
+            pick = {"year": _int(row, "year"), "round": _int(row, "round"), "pick": _int(row, "overall"),
+                    "team": row.get("team", row.get("tam", ""))}
+            if pick["year"] >= found.get(row["playerid"], pick)["year"]:
+                found[row["playerid"]] = pick
+    return found
+
+
+def _ratings(folder, wanted):
+    """(player number, ratings) for the people in `wanted`, and for anyone else good enough."""
+    lines = _lines(folder / "player_ratings.csv")
+    header = next(lines, [])
+    if not set(SKILLS + STARS) <= set(header):
+        return
+    ability, potential = (header.index(name) for name in STARS)
+    skills, stars = [header.index(name) for name in SKILLS], [ability, potential]
+    for line in lines:
+        try:
+            if line[0] in wanted or max(float(line[ability]), float(line[potential])) >= PROSPECT:
+                yield line[0], bytes([min(255, int(float(line[i] or 0))) for i in skills]
+                                     + [round(float(line[i] or 0) * 10) for i in stars])
+        except (ValueError, IndexError):
+            continue
+
+
+def unpack(ratings):
+    values = dict(zip(SKILLS + STARS, ratings))
+    return {**values, **{name: values[name] / 10 for name in STARS}}
+
+
+def _read_export(folder, everyone, seen, old_names):
     """Everyone in one export with an NHL or AHL career who isn't in `seen` yet."""
     people = {}
-    for row in _rows(folder / "player_master.csv"):
-        first, last = row.get("firstname", "").strip(), row.get("lastname", "").strip()
-        born = _iso(row.get("dateofbirth", ""))
-        key = (fold(f"{first} {last}"), born)
-        if key[0] and key not in seen:
-            seen.add(key)
-            people[row["playerid"]] = {"first": first, "last": last, "born": born,
-                                       "nation": row.get("nationality_one", "").strip()}
+    for number, person in everyone.items():
+        if person["key"] not in seen:
+            seen.add(person["key"])
+            people[number] = person
     if not people:
         return []
     leagues = _leagues(folder)
@@ -170,7 +236,7 @@ def _read_export(folder, seen, old_names):
         for role in ("skater", "goalie"):
             stats = {phase: _stints(career[role, phase], role == "goalie", teams, leagues) for phase in PHASES}
             if stats["season"] or stats["playoffs"]:
-                found.append({**person, "goalie": role == "goalie", "stats": stats})
+                found.append({**person, "number": number, "goalie": role == "goalie", "stats": stats})
     return found
 
 
@@ -181,6 +247,12 @@ def _exports(folder):
     return sorted((p for p in folder.iterdir()
                    if p.is_dir() and re.match(r"\d{4}-\d{4}", p.name) and (p / "player_master.csv").is_file()),
                   key=lambda p: p.name, reverse=True)
+
+
+def _stamp(export):
+    """Changes when an export is replaced."""
+    return [(info.st_size, info.st_mtime_ns) for info in (
+        (export / name).stat() for name in ("player_master.csv", "player_ratings.csv") if (export / name).is_file())]
 
 
 class Library:
@@ -211,8 +283,7 @@ class Library:
             if not exports:
                 self.state = {"state": "missing", "done": 0, "total": 0, "message": ""}
                 return
-            signature = json.dumps([VERSION, str(self.folder)] + [
-                [p.name, (info := (p / "player_master.csv").stat()).st_size, info.st_mtime_ns] for p in exports])
+            signature = json.dumps([VERSION, str(self.folder), [[p.name, *_stamp(p)] for p in exports]])
             if not self._load(signature):
                 self._build(exports, signature)
                 self._load(signature)
@@ -232,9 +303,9 @@ class Library:
             if not stored or stored[0] != signature:
                 return False
             self.people = [dict(zip(("id", "first", "last", "born", "nation", "goalie", "from", "to", "gp",
-                                     "playoffs", "key", "lastKey"), row))
+                                     "playoffs", "key", "lastKey", "pos"), row))
                            for row in db.execute("SELECT id, first, last, born, nation, goalie, start, stop, gp, "
-                                                 "playoffs, key, lastkey FROM people")]
+                                                 "playoffs, key, lastkey, pos FROM people")]
             return True
         except sqlite3.Error:
             return False
@@ -252,48 +323,94 @@ class Library:
                 CREATE TABLE about (name TEXT PRIMARY KEY, value TEXT);
                 CREATE TABLE people (id INTEGER PRIMARY KEY, first TEXT, last TEXT, born TEXT, nation TEXT,
                     goalie INTEGER, start INTEGER, stop INTEGER, gp INTEGER, playoffs INTEGER,
-                    key TEXT, lastkey TEXT, stats TEXT);""")
-            seen, careers, old_names = set(), set(), _old_names(exports)
+                    key TEXT, lastkey TEXT, pos INTEGER, bio TEXT, stats TEXT);
+                CREATE TABLE ratings (person INTEGER, year INTEGER, skills BLOB, PRIMARY KEY (person, year))
+                    WITHOUT ROWID;""")
+            old_names = _old_names(exports)
+            seen, ids = set(), {}  # (name and birth date, goalie) to the number here
+            careers = {}
             for done, export in enumerate(exports):
-                for person in _read_export(export, seen, old_names):
-                    stats = json.dumps(person["stats"], separators=(",", ":"))
-                    key = fold(f"{person['first']} {person['last']}")
-                    # The same person can have another birth date in an older export.
-                    same = (key, stats)
-                    if same in careers:
-                        continue
-                    careers.add(same)
-                    rows = person["stats"]["season"] + person["stats"]["playoffs"]
-                    db.execute("INSERT INTO people VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?)", (
-                        person["first"], person["last"], person["born"], person["nation"], person["goalie"],
-                        min(r["year"] for r in rows) - 1, max(r["year"] for r in rows),
-                        sum(r["gp"] for r in person["stats"]["season"]),
-                        sum(r["gp"] for r in person["stats"]["playoffs"]), key, fold(person["last"]), stats))
+                self._add_export(db, export, seen, ids, careers, old_names)
                 self.state = {**self.state, "done": done + 1}
+            # People without a career have the seasons they were rated in.
+            db.execute("""UPDATE people SET start = (SELECT min(year) - 1 FROM ratings WHERE person = id),
+                                            stop = (SELECT max(year) FROM ratings WHERE person = id)
+                          WHERE start IS NULL""")
             db.execute("INSERT INTO about VALUES ('signature', ?)", (signature,))
             db.commit()
         finally:
             db.close()
         partial.replace(self.cache)
 
-    def suggest(self, first, last, born, goalie, query="", limit=200):
-        """Likely matches first, then anyone the search finds. Without a search, only likely ones."""
+    @staticmethod
+    def _add_export(db, export, seen, ids, careers, old_names):
+        everyone = {}
+        for row in _rows(export / "player_master.csv"):
+            person = _person(row)
+            person["name"] = fold(f"{person['first']} {person['last']}")
+            person["key"] = person["name"], person["born"]
+            if person["name"]:
+                everyone[row["playerid"]] = person
+        found = _read_export(export, everyone, seen, old_names)
+        known = {number for number, person in everyone.items()
+                 if (person["key"], False) in ids or (person["key"], True) in ids}
+        ratings = list(_ratings(export, known | {person["number"] for person in found}))
+        goalies = {number: skills[0] >= convert.GOALIE_FROM for number, skills in ratings}
+        there = {(person["number"], person["goalie"]) for person in found}
+        nothing = {phase: [] for phase in PHASES}
+        found += [{**everyone[number], "number": number, "goalie": goalie, "stats": nothing}
+                  for number, goalie in goalies.items()
+                  if number in everyone and number not in known and (number, goalie) not in there
+                  and (number, not goalie) not in there]
+        drafts = _drafts(export, {person["number"] for person in found})
+        clubs = {int(team): name for team, _, name in _teams(export) if team.isdecimal() and int(team) < FIXED_TEAMS}
+
+        for person in found:
+            stats = json.dumps(person["stats"], separators=(",", ":"))
+            rows = person["stats"]["season"] + person["stats"]["playoffs"]
+            # The same person can have another birth date in an older export.
+            same = (person["name"], stats if rows else person["born"][:4], person["goalie"])
+            if same not in careers:
+                pick = drafts.get(person["number"])
+                if pick:
+                    team = int(pick["team"]) if pick["team"].isdecimal() else -1
+                    pick["team"] = clubs.get(team) or old_names.get((pick["year"], str(team)), "")
+                careers[same] = db.execute("INSERT INTO people VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                    person["first"], person["last"], person["born"], person["nation"], person["goalie"],
+                    min(r["year"] for r in rows) - 1 if rows else None, max(r["year"] for r in rows) if rows else None,
+                    sum(r["gp"] for r in person["stats"]["season"]),
+                    sum(r["gp"] for r in person["stats"]["playoffs"]), person["name"], fold(person["last"]),
+                    4 if person["goalie"] else None, json.dumps({**person["bio"], "draft": pick}), stats)).lastrowid
+            ids[person["key"], person["goalie"]] = careers[same]
+
+        year = int(export.name[:4]) + 1
+        for number, skills in ratings:
+            person = everyone.get(number)
+            here = person and ids.get((person["key"], goalies[number]))
+            if here:
+                db.execute("INSERT OR IGNORE INTO ratings VALUES (?, ?, ?)", (here, year, skills))
+                db.execute("UPDATE people SET pos = ? WHERE id = ? AND pos IS NULL",
+                           (convert.position(unpack(skills)), here))
+
+    def suggest(self, first, last, born, goalie, query="", limit=200, everyone=False):
+        """Likely matches first, then anyone the search finds. Without a search, only likely ones.
+        Only people with a career who play the same way are listed, unless `everyone` is set."""
         name, surname, words = fold(f"{first} {last}"), fold(last), fold(query).split()
         found = []
         for person in self.people:
-            if bool(person["goalie"]) != goalie:
+            if not everyone and (bool(person["goalie"]) != goalie or person["gp"] + person["playoffs"] == 0):
                 continue
             if words and not all(word in person["key"] for word in words):
                 continue
             rank = self._rank(person, name, surname, born)
             if rank or words:
-                found.append((rank or 7, -person["gp"], person))
-        found.sort(key=lambda item: item[:2])
+                found.append((rank or 7, bool(person["goalie"]) != goalie, -person["gp"], person))
+        found.sort(key=lambda item: item[:3])
         why = {1: "Same name and birth date", 2: "Same name", 3: "Similar name, same birth date",
                4: "Similar name", 5: "Same last name and birth year", 6: "Same last name"}
         return [{**{k: v for k, v in person.items() if k not in ("key", "lastKey")},
                  "why": why.get(rank, ""), "recommended": 0 < rank <= 5}
-                for rank, _, person in found[:limit]]
+                for rank, _, _, person in found[:limit]]
 
     @staticmethod
     def _rank(person, name, surname, born):
@@ -328,3 +445,16 @@ class Library:
         finally:
             db.close()
         return json.loads(row[0]) if row else None
+
+    def person(self, number):
+        """Everything there is on one person, with their ratings by the year each season ended."""
+        if self.state["state"] != "ready":
+            return None
+        db = self._connect()
+        try:
+            row = db.execute("SELECT first, last, born, goalie, bio, stats FROM people WHERE id = ?", (number,)).fetchone()
+            seasons = db.execute("SELECT year, skills FROM ratings WHERE person = ? ORDER BY year", (number,)).fetchall()
+        finally:
+            db.close()
+        return row and {"first": row[0], "last": row[1], "born": row[2], "goalie": bool(row[3]), **json.loads(row[4]),
+                        "stats": json.loads(row[5]), "ratings": {year: unpack(skills) for year, skills in seasons}}

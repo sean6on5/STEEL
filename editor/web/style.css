@@ -157,6 +157,11 @@ button.main:hover { background: #094a8c; }
 .what { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; }
 .import { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .import .pick { height: 176px; }
+.import-options .check, .import-options .row-buttons { white-space: normal; min-width: 0; }
+.import-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.import-options label:not(.check) { max-width: 100%; display: flex; align-items: center; gap: 8px; }
+.side { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 32px; }
+.compare .changed { font-weight: 600; }
 .seasons { min-height: 120px; height: 300px; overflow: auto; }
 .results { height: 56vh; overflow: auto; }
 .heads { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }

@@ -161,12 +161,13 @@ class Career:
         self.db.replace_records(table, before + records + after)
 
     def name_of(self, pid):
-        """The player this file has under an ID, to spot a file that doesn't go with the roster."""
+        """The player this file has under an ID, to spot a file that doesn't go with the roster.
+        Blank for an unused created-player slot, and None if it doesn't have the ID."""
         bios = self.db.get_table(f.BIOS)
         for record in bios.records if bios else []:
             if record.get_int("wBIz") == pid:
                 return f"{record.get('HdeP')} {record.get('QbMR')}".strip()
-        return ""
+        return None
 
     def fit(self, rows, goalie, phase):
         """Trims imported rows to what the game can store. Returns the rows and what was trimmed."""

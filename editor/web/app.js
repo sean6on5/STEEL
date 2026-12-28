@@ -401,7 +401,7 @@ async function loadRoster() {
   schema = lists;
   sheet = null;
   setUnsaved(state.unsaved);
-  $("save").hidden = $("save-as").hidden = !db;
+  $("save").hidden = $("save-as").hidden = $("import").hidden = !db;
   views = {};
   $("file").textContent = state.file ? state.file.path : "";
   document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
@@ -414,6 +414,18 @@ async function loadRoster() {
       el("button", { type: "button", class: "link", title: r.path, onclick: () => openRoster(r.path) }, r.name),
       el("span", {}, r.folder)))),
   ] : ["Open a roster .db file to start."]));
+}
+
+/** Gets the lists again after a player was added or replaced, and shows that player. */
+async function reloadPlayers(id) {
+  const [index, lists] = await Promise.all([api("/api/index"), api("/api/schema")]);
+  db = prepare(index);
+  schema = lists;
+  sheet = null;
+  const tab = views.players?.tab;
+  views = {};
+  goTo("players", db.player.get(id));
+  if (tab) { views.players.tab = tab; showDetail(); }
 }
 
 let opening = false;
@@ -482,6 +494,10 @@ async function saveAs() {
 
 $("save").addEventListener("click", () => save());
 $("save-as").addEventListener("click", saveAs);
+$("import").addEventListener("click", async () => {
+  await queue;
+  importPlayer(current === "players" ? views.players.row?.item ?? null : null);
+});
 window.addEventListener("beforeunload", (e) => { if (state.unsaved.length) e.preventDefault(); });
 $("open").addEventListener("click", () => openRoster());
 document.addEventListener("keydown", (e) => {

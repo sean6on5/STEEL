@@ -13,11 +13,11 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, gear
+from . import APP_NAME, fhm_import, gear
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
-from .fhm import Library
+from .fhm import Library, fold
 from .player_form import EditError
 from .roster import Roster, RosterError
 
@@ -169,12 +169,12 @@ class Editor:
             suggestion = self.career_suggestion()
             return {"file": None, "suggestion": suggestion and _describe(suggestion)}
         own = self.career.db is roster.db
-        there = name if own else self.career.name_of(pid)
+        there = self.career.name_of(pid)
         return {
             "file": _describe(self.career.db.path),
             "own": own,
             # The same ID can be someone else if the two files don't belong together.
-            "otherName": there if there.casefold() != name.casefold() else None,
+            "otherName": None if own or there == "" or (there or "").casefold() == name.casefold() else there or "",
             "columns": self.career.columns(goalie),
             "rows": self.career.rows(pid, goalie),
         }
@@ -203,6 +203,76 @@ class Editor:
             answer[phase], notes = self.career.fit(stats[phase], goalie, phase)
             answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
         return answer
+
+    def fhm_people(self, pid, query):
+        """Skaters and goalies, whether or not they have a career. Without a search, those like `pid`."""
+        roster = self.open_roster()
+        first, last, born, goalie = "", "", "", False
+        if pid is not None:
+            bio, goalie = roster.player(pid)["values"], roster.is_goalie(pid)
+            first, last, born = bio["first"], bio["last"], bio["born"]
+        return self.library.suggest(first, last, born, goalie, query, everyone=True)
+
+    def _fhm_person(self, number):
+        person = self.library.person(number)
+        if person is None:
+            raise EditError("The FHM data isn't ready yet.")
+        return person
+
+    def fhm_person(self, number, year=None):
+        """Someone from the exports as the game would have them, with the ratings of one season."""
+        roster, person = self.open_roster(), self._fhm_person(number)
+        limits = roster.field_limits(person["goalie"])
+        rated = fhm_import.seasons(person)
+        if year not in person["ratings"]:
+            year = fhm_import.best_season(rated)
+        return {
+            "goalie": person["goalie"],
+            "bio": fhm_import.bio(person, limits, roster.draft_teams()),
+            "sameAge": fhm_import.bio(person, limits, roster.draft_teams(), year).get("born"),
+            "seasons": rated,
+            "year": year,
+            "attributes": fhm_import.attributes(person, year, limits) if year else {},
+            "games": {phase: sum(row["gp"] for row in person["stats"][phase]) for phase in PHASES},
+            "careerFile": bool(self.career),
+        }
+
+    def import_person(self, number, year, parts, pid=None, same_age=False):
+        """Imports someone over the player `pid`, or as a new player. Returns the ID.
+        With `same_age`, the birth year is moved so their age in the game fits that season."""
+        roster, person = self.open_roster(), self._fhm_person(number)
+        goalie = person["goalie"]
+        parts = set(parts) & set(fhm_import.PARTS)
+        if pid is None:
+            parts.add("bio")
+        elif roster.is_goalie(pid) != goalie:
+            raise EditError("A goalie can only be imported over a goalie, and a skater over a skater.")
+        if not parts:
+            raise EditError("Choose what to import.")
+        if "career" in parts and not self.career:
+            raise EditError("Choose the nhlng.db to keep career stats in first. The Career Data tab asks for it.")
+        limits, values = roster.field_limits(goalie), {}
+        if "bio" in parts:
+            values.update(fhm_import.bio(person, limits, roster.draft_teams(),
+                                         year if same_age and year in person["ratings"] else None))
+            if pid is None or fold(roster.full_name(pid)) != fold(f"{person['first']} {person['last']}"):
+                values.update(fhm_import.looks(person, limits))
+        if "attributes" in parts:
+            if year not in person["ratings"]:
+                raise EditError("FHM has no ratings for that season.")
+            values.update(fhm_import.attributes(person, year, limits))
+        if pid is None:
+            if goalie:
+                values = {**{key: v for key, v in fhm_import.NEW_GOALIE.items() if key in limits}, **values}
+            pid = roster.add(goalie, values)
+        elif values:
+            if values.get("potential") and "accuracy" in limits and not roster.player(pid)["values"].get("accuracy"):
+                values["accuracy"] = 1  # the game sets both or neither
+            roster.edit(pid, values)
+        if "career" in parts:
+            self.career.set_rows(pid, goalie, {
+                phase: self.career.fit(person["stats"][phase], goalie, phase)[0] for phase in PHASES})
+        return pid
 
 
 def make_server(editor, port=0):
@@ -303,6 +373,12 @@ def make_server(editor, port=0):
                     return editor.library.status()
                 case ["fhm", "suggest", number]:
                     return editor.suggest(int(number), query.get("q", ""))
+                case ["fhm", "people"]:
+                    over = query.get("over")
+                    return editor.fhm_people(int(over) if over else None, query.get("q", ""))
+                case ["fhm", "person", person]:
+                    year = query.get("year")
+                    return editor.fhm_person(int(person), int(year) if year else None)
                 case ["fhm", "stats", person, number]:
                     return editor.fhm_stats(int(number), int(person))
             raise LookupError
@@ -329,6 +405,9 @@ def make_server(editor, port=0):
                         answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
                     case ["career", number]:
                         answer = editor.set_career(int(number), body)
+                    case ["fhm", "import"]:
+                        answer = {"player": editor.import_person(body["person"], body.get("year"), body["parts"],
+                                                              body.get("over"), bool(body.get("sameAge")))}
                     case _:
                         raise LookupError
                 return {**answer, "unsaved": editor.state()["unsaved"]}

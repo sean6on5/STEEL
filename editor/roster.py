@@ -140,15 +140,16 @@ class Roster:
         return rows
 
     def _read_players(self):
+        """Everyone with a name, and the IDs of the unused created-player slots."""
         lookup = self._index_to_player()
         self._free_agents = {lookup.get(r.get_int("XSWT")) for r in self._records(f.FREE_AGENTS)}
         self._team_ids = {t["id"] for t in self.teams}
-        players, empty = [], 0
+        players, empty = [], []
         for pid, bio in self._bios.items():
             if bio.get("HdeP").strip() or bio.get("QbMR").strip():
                 players.append(self._player(pid))
             else:
-                empty += 1  # unused created-player slot
+                empty.append(pid)
         return players, empty
 
     def _player(self, pid):
@@ -230,7 +231,7 @@ class Roster:
         groups = {False: f.SKATER_RATINGS, True: f.GOALIE_RATINGS}
         return {
             **{("goalie" if goalie else "skater"): {
-                "fields": {key: field.describe(bits) for key, (field, bits) in self._schema[goalie].items()},
+                "fields": self.field_limits(goalie),
                 "ratings": [{"name": name, "keys": [f"rating:{code}" for code, _ in items]}
                             for name, items in groups[goalie]],
             } for goalie in (False, True)},
@@ -246,6 +247,7 @@ class Roster:
             "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
             "faces": sorted(gear.faces()),
             "heads": self._real_heads(),
+            "slots": {("goalie" if goalie else "skater"): len(self._slots(goalie)) for goalie in (False, True)},
         }
 
     def _team_lists(self):
@@ -255,8 +257,15 @@ class Roster:
             return none + sorted(({"value": t["id"] + 1, "label": t["name"]} for t in teams),
                                  key=lambda o: o["label"])
         junior = {str(group) for group in f.JUNIOR_LEAGUES}
-        return {"nhlTeams": options(t for t in self.teams if t["id"] <= 30),
+        return {"nhlTeams": options(self._nhl_teams()),
                 "juniorTeams": options(t for t in self.teams if t["league"] in junior)}
+
+    def _nhl_teams(self):
+        return [t for t in self.teams if t["id"] <= 30]
+
+    def draft_teams(self):
+        """The teams a draft team can be, by their number in that field."""
+        return [{"value": t["id"] + 1, "abbr": t["abbr"]} for t in self._nhl_teams()]
 
     def _worn_lists(self):
         """Goalie gear by number, with how many goalies wear it and one of them as a hint."""
@@ -333,6 +342,33 @@ class Roster:
             self.db.dirty = True
             self._refresh(pid)
         return self.player(pid)
+
+    def field_limits(self, goalie):
+        """What each value of a skater or goalie may be, as the page gets it."""
+        return {key: field.describe(bits) for key, (field, bits) in self._schema[goalie].items()}
+
+    def _slots(self, goalie):
+        """Unused created-player slots that have everything a player needs."""
+        indexed = set(self._index_to_player().values())
+        return [pid for pid in sorted(self.empty_slots)
+                if self.is_goalie(pid) == goalie and pid in indexed and self._record(pid, form.AI[goalie])]
+
+    def add(self, goalie, values):
+        """Makes a new free agent out of an unused created-player slot. Returns the ID."""
+        slots = self._slots(goalie)
+        if not slots:
+            raise EditError(f"There are no empty {'goalie' if goalie else 'skater'} slots left in this roster. "
+                            "Import over a player you don't need instead.")
+        pid = slots[0]
+        self.edit(pid, values)
+        self.empty_slots.remove(pid)
+        table = self.db.get_table(f.FREE_AGENTS)
+        row = self.db.new_record(table)
+        row.set("XSWT", str(next(index for index, player in self._index_to_player().items() if player == pid)))
+        self.db.replace_records(table, [*table.records, row])
+        self._free_agents.add(pid)
+        self.players.append(self._player(pid))
+        return pid
 
     def _writes(self, pid, goalie, key, value):
         bio = self._bios[pid]

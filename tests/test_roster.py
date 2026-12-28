@@ -38,7 +38,7 @@ class RosterTest(unittest.TestCase):
 
     def test_unused_slots_are_left_out(self):
         self.assertNotIn(500, self.players)
-        self.assertEqual(self.roster.empty_slots, 1)
+        self.assertEqual(self.roster.empty_slots, [500])
 
     def test_player_on_two_teams(self):
         rows = [(m["team"], m["jersey"], m["captaincy"]) for m in self.roster.memberships if m["player"] == 100]

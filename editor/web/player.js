@@ -44,15 +44,16 @@ function took(page, answer) {
 function playerPage(p, build) {
   const node = page();
   const draw = () => { sheet.redraw = []; node.replaceChildren(...build(sheet).flat(Infinity).filter(Boolean)); };
-  if (sheet?.id === p.id) {
+  if (sheet?.id !== p.id) {
+    const mine = sheet = { id: p.id, data: null, redraw: [] };
+    mine.arrived = api(`/api/player/${p.id}`).then((data) => { mine.data = data; });
+  }
+  if (sheet.data) {
     draw();
   } else {
-    const mine = sheet = { id: p.id, data: null, redraw: [] };
-    api(`/api/player/${p.id}`).then((data) => {
-      if (sheet !== mine) return; // another player was chosen meanwhile
-      mine.data = data;
-      draw();
-    }).catch(showProblem);
+    const mine = sheet;
+    // By then another player or tab may have been chosen.
+    mine.arrived.then(() => { if (sheet === mine && node.isConnected) draw(); }).catch(showProblem);
   }
   return node;
 }
@@ -750,6 +751,19 @@ function careerStats(page) {
   return node;
 }
 
+/** Runs `ready` once the FHM exports have been read, and says how far it is until then. */
+async function whenFhmReady(status, ready) {
+  do {
+    let now;
+    try { now = await api("/api/fhm"); } catch (error) { status.textContent = error.message; return; }
+    if (now.state === "ready") { status.hidden = true; return ready(); }
+    if (now.state === "missing") { status.textContent = `No FHM exports found. Put the season folders in ${now.folder}.`; return; }
+    if (now.state === "failed") { status.textContent = `Couldn't read the FHM exports: ${now.message}`; return; }
+    status.textContent = `Reading the FHM exports. This only happens once. ${now.done} of ${now.total || "…"} seasons`;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  } while (status.isConnected); // until the dialog is closed
+}
+
 // ── Importing careers ──────────────────────────────────────────────────────
 
 async function importCareer(page, career, store) {
@@ -821,19 +835,7 @@ async function importCareer(page, career, store) {
   const replace = el("input", { type: "radio", name: "how", checked: true });
   const add = el("input", { type: "radio", name: "how" });
   const has = career.rows.season.length || career.rows.playoffs.length;
-  let open = true;
-  const wait = async () => {
-    while (open) {
-      let now;
-      try { now = await api("/api/fhm"); } catch (error) { status.textContent = error.message; return; }
-      if (now.state === "ready") { status.hidden = true; return find(); }
-      if (now.state === "missing") { status.textContent = `No FHM exports found. Put the season folders in ${now.folder}.`; return; }
-      if (now.state === "failed") { status.textContent = `Couldn't read the FHM exports: ${now.message}`; return; }
-      status.textContent = `Reading the FHM exports. This only happens once. ${now.done} of ${now.total || "…"} seasons`;
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-  };
-  wait();
+  whenFhmReady(status, find);
 
   const done = await dialog(`Import career stats for ${nameOf(me)}`, el("div", { class: "import" },
     status, search, el("div", { class: "pick" }, list.node), seasons,
@@ -849,6 +851,173 @@ async function importCareer(page, career, store) {
     }
     return changes;
   } }], { wide: true });
-  open = false;
   if (done && await store(done)) note(`Imported ${nameOf(me)}'s career.`);
+}
+
+// ── Importing whole players ────────────────────────────────────────────────
+
+const PLACES = ["C", "LW", "RW", "D", "G"]; // as the game numbers them
+const BIO_ROWS = ["first", "last", "born", "height", "weight", "hand", "city", "state", "nation",
+  "draftTeam", "draftYear", "draftRound", "draftPick"];
+
+/** Bio, attributes and career stats of someone in the FHM data, over a player here or as a new one. */
+async function importPlayer(selected) {
+  const status = el("p", { role: "status" });
+  const go = el("button", { type: "button", disabled: true });
+  const options = el("div", { class: "import-options", hidden: true });
+  const preview = el("div", { class: "seasons" });
+  let person = null; // the row chosen in the list
+  let found = null;  // what the game would get
+  let asked = 0;
+
+  const list = new List([
+    { label: "Match", width: "200px", value: (r) => r.order, text: (r) => r.item.why },
+    { label: "Name", value: (r) => r.item.last, text: (r) => nameOf(r.item) },
+    { label: "Pos", width: "52px", value: (r) => r.item.pos, text: (r) => PLACES[r.item.pos] },
+    { label: "Born", width: "96px", value: (r) => r.item.born, text: (r) => r.item.born && birthday(r.item.born) },
+    { label: "Years", width: "96px", value: (r) => r.item.from, text: (r) => r.item.from ? `${r.item.from}-${r.item.to}` : "" },
+    { label: "GP", width: "64px", right: true, value: (r) => r.item.gp },
+  ], { label: "Players in the FHM data", onSelect: (r) => choose(r.item) });
+  list.none.textContent = "Search for a player.";
+
+  const target = el("select", { "aria-label": "Import to", onchange: () => compare() });
+  const season = el("select", { "aria-label": "Ratings from", onchange: () => load(Number(season.value)) });
+  const parts = Object.fromEntries(["bio", "attributes", "career"].map((key) =>
+    [key, el("input", { type: "checkbox", checked: true, onchange: () => draw() })]));
+  const games = el("span");
+  const sameAge = el("input", { type: "checkbox", checked: true, onchange: () => draw() });
+  const ageLabel = el("label", { class: "check", title: "The game takes place in 2015-16 and works out ages from that." }, sameAge, el("span"));
+  options.append(
+    el("label", {}, el("span", {}, "Import to"), target),
+    el("label", {}, el("span", {}, "Ratings from"), season),
+    el("div", { class: "row-buttons" }, el("label", { class: "check" }, parts.bio, "Bio and draft"),
+      el("label", { class: "check" }, parts.attributes, "Attributes"), el("label", { class: "check" }, parts.career, games), ageLabel));
+
+  const forget = () => { asked++; person = found = null; options.hidden = true; preview.replaceChildren(); go.disabled = true; };
+  const choose = (item) => { forget(); person = item; load(); };
+  const load = async (year) => {
+    const mine = ++asked;
+    go.disabled = true;
+    try {
+      const answer = await api(`/api/fhm/person/${person.id}${year ? `?year=${year}` : ""}`);
+      if (mine !== asked) return;
+      const first = !found;
+      found = answer;
+      if (first) fill();
+      await compare();
+    } catch (error) { if (mine === asked) preview.replaceChildren(error.message); }
+  };
+
+  /** Sets up the choices for a newly chosen person. */
+  const fill = () => {
+    const kind = found.goalie ? "goalie" : "skater";
+    const fits = (p) => (p.pos === "G") === found.goalie;
+    const same = db.players.filter((p) => fits(p) && p !== selected && p.key === fold(nameOf(person)));
+    // Someone's own entry comes first. Anyone else who happens to be selected is only replaced on purpose.
+    const own = selected && fits(selected) && person.recommended ? [selected] : [];
+    const other = selected && fits(selected) && !own.length ? [selected] : [];
+    const slots = schema.slots[kind];
+    const over = (p) => el("option", { value: p.id }, `Over ${nameOf(p)} (${db.team.get(p.team)?.abbr || noTeam(p)}, ID ${p.id})`);
+    target.replaceChildren(...[...own, ...same].map(over),
+      el("option", { value: "", disabled: !slots }, `A new free agent (${slots} empty ${kind} slot${slots === 1 ? "" : "s"} left)`),
+      ...other.map(over));
+    if (!slots && !own.length && !same.length) target.selectedIndex = other.length ? 1 : -1;
+    season.replaceChildren(...found.seasons.map((s) =>
+      el("option", { value: s.year }, `${seasonName(s.year)} (${PLACES[s.position]}, est. overall ${s.overall})`)).reverse());
+    if (!found.seasons.length) season.append(el("option", {}, "FHM has no ratings for this player"));
+    season.disabled = !found.seasons.length;
+    parts.attributes.disabled = !found.seasons.length;
+    parts.attributes.checked = found.seasons.length > 0;
+    const total = found.games.season + found.games.playoffs;
+    parts.career.disabled = !total || !found.careerFile;
+    parts.career.checked = !parts.career.disabled;
+    games.textContent = !total ? "Career stats (none in the NHL or AHL)"
+      : found.careerFile ? `Career stats (${number(found.games.season)} games, ${number(found.games.playoffs)} in the playoffs)`
+      : "Career stats (choose nhlng.db on the Career Data tab first)";
+    options.hidden = false;
+  };
+
+  let now = null; // the values of the player to import over
+  const compare = async () => {
+    if (found.year) season.value = String(found.year);
+    const mine = asked;
+    now = null;
+    go.disabled = true;
+    try {
+      const answer = target.value ? await api(`/api/player/${target.value}`) : null;
+      if (mine !== asked) return;
+      now = answer?.values ?? null;
+      draw();
+    } catch (error) { if (mine === asked) preview.replaceChildren(error.message); }
+  };
+  const draw = () => {
+    const kind = schema[found.goalie ? "goalie" : "skater"];
+    const said = (key, value) => {
+      const field = kind.fields[key];
+      if (value === undefined) return "";
+      if (value === null || value === "") return "None";
+      if (key === "born") return birthday(value);
+      if (key === "height") return `${Math.floor(value / 12)}' ${value % 12}"`;
+      if (field.kind !== "choice") return String(value);
+      return listOf(field).find((o) => o.value === value)?.label ?? String(value);
+    };
+    const table = (title, keys, values) => el("table", { class: "stats compare" }, el("caption", {}, title),
+      el("thead", {}, el("tr", {}, el("th"), now && el("th", { scope: "col" }, "Now"), el("th", { scope: "col" }, "FHM"))),
+      el("tbody", {}, keys.filter((key) => values[key] !== undefined).map((key) => {
+        const [before, after] = [said(key, now?.[key]), said(key, values[key])];
+        return el("tr", {}, el("th", { scope: "row" }, key === "born" ? "Birth Date" : kind.fields[key].label),
+          now && el("td", {}, before), el("td", { class: now && before !== after ? "changed" : null }, after));
+      })));
+    const ratings = kind.ratings.flatMap((g) => g.keys);
+    const moved = found.year && found.sameAge && found.sameAge !== found.bio.born;
+    ageLabel.hidden = !moved || !parts.bio.checked;
+    if (moved) ageLabel.lastChild.textContent = `Same age in the game as in ${seasonName(found.year)} (born ${found.sameAge.slice(0, 4)}, not ${found.bio.born.slice(0, 4)})`;
+    const bio = moved && sameAge.checked ? { ...found.bio, born: found.sameAge } : found.bio;
+    const rest = ["position", "style", "potential", "shootPass", "defOff", "passCarry", "fights"];
+    preview.replaceChildren(
+      el("div", { class: "side" },
+        parts.bio.checked && table("Bio and draft", BIO_ROWS, bio),
+        parts.attributes.checked && found.year && table("Ratings", ratings, found.attributes),
+        parts.attributes.checked && found.year && table("Style", rest, found.attributes)),
+      el("p", { class: "quiet" }, target.value ? "Equipment, traits, contract and team stay as they are." :
+        "New players get default equipment, no traits and no team."));
+    parts.bio.disabled = !target.value;
+    if (!target.value && !parts.bio.checked) { parts.bio.checked = true; return draw(); }
+    go.disabled = target.selectedIndex < 0 || !Object.values(parts).some((input) => input.checked);
+  };
+
+  const search = el("input", { type: "search", placeholder: "Search everyone in the FHM data", "aria-label": "Search the FHM data" });
+  let timer;
+  const find = async () => {
+    try {
+      const query = search.value;
+      const people = await api(`/api/fhm/people?q=${encodeURIComponent(query)}${selected ? `&over=${selected.id}` : ""}`);
+      if (query !== search.value) return;
+      list.none.textContent = query || selected ? "Nobody in the FHM data matches. Search for someone else." : "Search for a player.";
+      list.setRows(people.map((item, order) => ({ key: String(item.id), order, item })));
+      const best = list.rows[0];
+      if (best && (best.item.recommended || (query && list.rows.length === 1))) list.select(best);
+      else { list.selected = null; list.draw(); forget(); }
+    } catch (error) { status.textContent = error.message; }
+  };
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, 200); });
+  whenFhmReady(status, find);
+
+  const wanted = await dialog("Import a player from FHM", el("div", { class: "import" },
+    status, search, el("div", { class: "pick" }, list.node), options, preview),
+  [{ label: "Import", main: true, node: go, give: () => ({
+    person: person.id, year: found.year, over: target.value ? Number(target.value) : null,
+    sameAge: sameAge.checked,
+    parts: Object.keys(parts).filter((key) => parts[key].checked),
+  }) }], { wide: true });
+  if (!wanted) return;
+  await inTurn(async () => {
+    try {
+      const answer = await api("/api/fhm/import", wanted);
+      showProblem(null);
+      await reloadPlayers(answer.player);
+      setUnsaved(answer.unsaved);
+      note(`Imported ${nameOf(db.player.get(answer.player))} from FHM${wanted.over === null ? " as a new free agent" : ""}.`);
+    } catch (error) { showProblem(error); }
+  });
 }
