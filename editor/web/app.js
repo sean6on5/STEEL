@@ -427,7 +427,7 @@ function gameFolders(changed = () => {}) {
   const node = el("div", { class: "folders" });
   let wrong = null; // a folder that was refused
   const draw = () => node.replaceChildren(
-    el("p", {}, "Player cards, faces, equipment and league names come from your mod, and from the original game where your mod has none. "
+    el("p", {}, "Player cards, equipment and league names come from your mod, and from the original game where your mod has none. "
       + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders."),
     ...state.folders.map(({ kind, path, problem, found }) => {
       if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
@@ -455,11 +455,11 @@ function gameFolders(changed = () => {}) {
   return node;
 }
 
-function foundText({ cards, faces, gear, names }) {
-  const parts = [[cards, "player card"], [faces, "player face"], [gear, "equipment texture"]]
+function foundText({ cards, gear, names }) {
+  const parts = [[cards, "player card"], [gear, "equipment texture"]]
     .filter(([n]) => n).map(([n, what]) => `${number(n)} ${what}${n === 1 ? "" : "s"}`);
   if (names) parts.push("league names");
-  return parts.length ? `Found ${new Intl.ListFormat("en").format(parts)}.` : "No player cards, faces, equipment or league names here.";
+  return parts.length ? `Found ${new Intl.ListFormat("en").format(parts)}.` : "No player cards, equipment or league names here.";
 }
 
 /** The same folders while a roster is open. */

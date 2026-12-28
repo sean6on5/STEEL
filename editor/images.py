@@ -6,7 +6,6 @@ XPR2        in the menu archives of the Xbox 360 game
 .rx2        the same for Xbox 360
 """
 
-import re
 import struct
 import zlib
 
@@ -116,26 +115,22 @@ def _rx2(data):
     return _xbox(data[description + 0x1C:description + 0x28], data[header + pixels:])
 
 
-def _rpsgl(data, widest, name):
+def _rpsgl(data, widest):
     start = next((i for i in range(0x100, min(len(data), 0x2000), 4) if data[i:i + 4] == RECORD), None)
     if start is None:
         raise ImageError("no picture")
     pixels, = struct.unpack_from(">I", data, 0x44)
-    # Files with more than one texture list their names in the same order, such as hair_1082_cm, head_1082_cm.
-    names = re.findall(rb"([\w.]+)\.Raster", data[:0x2000])
-    found = []
     while data[start:start + 4] == RECORD:
         offset, = struct.unpack_from(">I", data, start - 0x14)
         description = struct.unpack_from(">I", data, start + 4)[0] + 0x18
         code, = struct.unpack_from(">H", data, description + 0x0A)
         if code in PS3_FORMATS:
             width, height, copies = struct.unpack_from(">HHB", data, description + 0x18)
-            found.append((PS3_FORMATS[code], width, height, copies, pixels + offset))
+            break
         start += 0x30
-    if not found:
+    else:
         raise ImageError("no picture")
-    pick = next((i for i, n in enumerate(names[:len(found)]) if name and n.startswith(name)), 0)
-    kind, width, height, copies, offset = found[pick]
+    kind, offset = PS3_FORMATS[code], pixels + offset
     # Smaller copies of the picture follow it, each half as wide and high.
     while widest and width > widest and copies > 1 and min(width, height) > 8:
         offset += Texture.size(kind, width, height)
@@ -143,9 +138,8 @@ def _rpsgl(data, widest, name):
     return Texture(kind, width, height, data[offset:])
 
 
-def read(data, widest=None, name=b""):
-    """A picture from a texture file: the first one, or the one whose name starts with `name`.
-    With `widest`, a smaller copy no wider than that, if the file has one."""
+def read(data, widest=None):
+    """The first picture in a texture file. With `widest`, a smaller copy no wider than that, if the file has one."""
     try:
         if data[:4] == b"DDS ":
             return _dds(data)
@@ -153,7 +147,7 @@ def read(data, widest=None, name=b""):
             return _xpr2(data)
         if data[:7] == b"\x89RW4xb2":
             return _rx2(data)
-        return _rpsgl(data, widest, name)
+        return _rpsgl(data, widest)
     except struct.error as ex:
         raise ImageError("damaged") from ex
 

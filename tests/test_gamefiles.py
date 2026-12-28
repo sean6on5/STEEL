@@ -129,14 +129,12 @@ class GameFilesTest(unittest.TestCase):
         (self.original / "cache.big").write_bytes(eb({(f"{CARDS}/p0_4000", "p7.big"): card((255, 0, 0, 255))}))
         self.assertEqual(color_of(self.game().picture("card", 7)), (255, 0, 0, 255))
 
-    def test_faces(self):
-        self.put(self.original, "rendering/player/texlib_9.rpsgl",
-                 rpsgl({"hair_9_cm": (8, BLUE), "head_9_cm": (16, RED)}))
-        self.put(self.mod, "fe/ion/artassets/createplayer/head/head9.big", card((0, 255, 0, 255)))
-        game = self.game()
-        self.assertEqual((color_of(game.picture("head", 9)), size_of(game.picture("head", 9))),
-                         ((255, 0, 0, 255), (16, 16)))
-        self.assertEqual((game.available()["head"], game.faces()), ([9], [9]))
+    def test_heads_and_eyes_are_left_alone(self):
+        self.put(self.mod, "rendering/player/texlib_9.rpsgl", rpsgl({"hair_9_cm": (8, BLUE), "head_9_cm": (16, RED)}))
+        for kind in ("head", "eyecolor"):
+            self.put(self.mod, f"fe/ion/artassets/createplayer/{kind}/{kind}9.big", card((0, 255, 0, 255)))
+            self.assertNotIn(kind, self.game().available())
+            self.assertIsNone(self.game().picture(kind, 9))
 
     def test_new_gear_is_drawn_from_its_textures(self):
         menu = "fe/ion/artassets/createplayer/pads/pads{}.big"
@@ -163,11 +161,11 @@ class GameFilesTest(unittest.TestCase):
 
     def test_damaged_files(self):
         self.put(self.mod, f"{CARDS}/p0_4000/p7.big", b"BIGF")
-        self.put(self.mod, "rendering/player/texlib_9.rpsgl", b"\x89RW4" + bytes(500))
+        self.put(self.mod, "rendering/skate/texlib_9.rpsgl", b"\x89RW4" + bytes(500))
         self.put(self.mod, "fe/loc/nhl_eng_us.db", b"DB" + bytes(30))
         (self.mod / "patch.big").write_bytes(b"EB")
         game = self.game()
-        self.assertEqual((game.picture("card", 7), game.picture("head", 9), game.leagues()), (None, None, {}))
+        self.assertEqual((game.picture("card", 7), game.picture("skate", 9), game.leagues()), (None, None, {}))
 
     def test_league_names(self):
         self.put(self.original, "fe/loc/nhl_eng_us.db", language({"NHL": "NHL", "TXT_NHL": "NHL®", "ahl": "AHL"}))

@@ -17,8 +17,6 @@ TEXTURES = (".rpsgl", ".rx2")  # PS3 and Xbox 360
 ART = "fe/ion/artassets"
 CARDS = f"{ART}/playerheads"
 LANGUAGE = "fe/loc/nhl_eng_us.db"
-# Create-a-player heads have numbers from here up. They have proper portraits. Below it, the game wears the face.
-CREATED_HEADS = 30000
 # Mask styles that wear the paint of another style.
 SAME_PAINT = {8: 0}
 # Stands in for the player's own colors on gear that has no picture in the menus.
@@ -27,8 +25,6 @@ COLORS = [(235, 235, 235), (40, 40, 44), (150, 152, 158)]
 # Where each kind of picture is: the file in the menus, then the texture players wear.
 # {} is the item's number. Gear that is dyed has a texture with the details and up to three color masks.
 MENU = {
-    "head": f"{ART}/createplayer/head/head{{}}",
-    "eyecolor": f"{ART}/createplayer/eyecolor/eyecolor{{}}",
     "pads": f"{ART}/createplayer/pads/pads{{}}",
     "blocker": f"{ART}/createplayer/blocker/blocker{{}}",
     "trapper": f"{ART}/createplayer/trapper/trapper{{}}",
@@ -45,7 +41,6 @@ DYED = {
     "helmet": ("rendering/helmet/helmet_0_{}_0_dm", "rendering/helmet/helmet_0_{}_tm"),
 }
 WORN = {
-    "head": "rendering/player/texlib_{}",
     "stick": "rendering/playerstick/texlib_{}",
     "skate": "rendering/skate/texlib_{}",
 }
@@ -274,7 +269,7 @@ class GameFiles:
             return ("worn", [file]) if file else None
         menu = kind in MENU and self._file(MENU[kind].format(number), (".big",))
         worn = kind in WORN and self._file(WORN[kind].format(number), TEXTURES)
-        if worn and (not menu or number < CREATED_HEADS):
+        if worn:
             return "worn", [worn]
         if kind in DYED and (not menu or self._remade(kind, number)):
             details, mask = DYED[kind]
@@ -323,14 +318,11 @@ class GameFiles:
             data = [archives.unpack(place.read(folder, name)) for place, folder, name in files]
             if how == "menu":
                 lines = images.rows(images.read(archives.first(data[0], (b"DDS ", b"XPR2"))))
-                if kind == "eyecolor":
-                    # The eye is at the top left. The rest repeats its edge.
-                    lines = [line[:len(line) // 2] for line in lines[:len(lines) * 13 // 16]]
                 return images.png(images.trim(lines))
             if how == "dyed":
                 details, *masks = (images.quarter(images.read(d)) for d in data)
                 return images.png(images.dyed(details, masks, COLORS))
-            return images.png(images.rows(images.read(data[0], 256, b"head_"), alpha=False))
+            return images.png(images.rows(images.read(data[0], 256), alpha=False))
         except (OSError, ValueError, IndexError, struct.error):
             return None
 
@@ -368,11 +360,6 @@ class GameFiles:
             return names
         return {}
 
-    def faces(self):
-        """The heads whose picture is the face as the game wraps it around a head, not a portrait."""
-        return sorted({n for _, place in self.places for n, in self._numbers(place, WORN["head"], TEXTURES)
-                       if n < CREATED_HEADS})
-
     def summary(self, kind):
         """What one of the folders has, for the start screen."""
         own = [place for which, place in self.places if which == kind]
@@ -381,7 +368,6 @@ class GameFiles:
                        for pattern in patterns)
         return {
             "cards": len(set().union(*(self._card_files(place) for place in own))),
-            "faces": count([WORN["head"]], TEXTURES),
             "gear": count([WORN["stick"], WORN["skate"], MASK, *(details for details, _ in DYED.values())], TEXTURES),
             "names": any(LANGUAGE.rpartition("/")[2] in place.list(LANGUAGE.rpartition("/")[0]) for place in own),
         }

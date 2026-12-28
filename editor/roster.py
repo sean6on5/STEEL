@@ -261,7 +261,7 @@ class Roster:
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
             "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
-            "faces": sorted({*gear.faces(), *(game.faces() if game else [])}),
+            "faces": sorted(gear.faces()),
             "heads": self._real_heads(pictures),
             "slots": {("goalie" if goalie else "skater"): len(self._slots(goalie)) for goalie in (False, True)},
         }
