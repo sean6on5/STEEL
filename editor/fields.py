@@ -1,0 +1,93 @@
+"""Names for the roster's four-letter table and field codes, and value labels.
+
+The codes come from the roster XML used with EA DB Editor.
+"""
+
+# Tables
+BIOS = "ubPc"
+PLAYER_INDEX = "ZBac"
+SKATER_AI = "dSvy"
+GOALIE_AI = "mHuy"
+ROSTERS = "eGlu"
+FREE_AGENTS = "VoEQ"
+TEAMS = "kOtt"
+ARENAS = "StEO"
+
+REQUIRED_TABLES = {
+    BIOS: "Player Bios",
+    PLAYER_INDEX: "Player Index",
+    SKATER_AI: "Skater AI",
+    GOALIE_AI: "Goalie AI",
+    ROSTERS: "Rosters And Lines",
+    FREE_AGENTS: "Free Agents",
+    TEAMS: "Teams",
+    ARENAS: "Arenas",
+}
+
+# Stored value + offset = the value the game shows.
+RATING_OFFSET = 36
+HEIGHT_OFFSET = 54   # inches
+WEIGHT_OFFSET = 120  # pounds
+YEAR_OFFSET = 1900
+
+POSITIONS = {0: "C", 1: "LW", 2: "RW", 3: "D", 4: "G"}
+CAPTAINCY = {1: "C", 2: "A"}
+
+SKATER_RATINGS = [
+    ("Skating", [("AdEb", "Speed"), ("Fxkc", "Acceleration"), ("qYyp", "Agility"),
+                 ("XOqY", "Balance"), ("DjIk", "Endurance")]),
+    ("Shooting", [("EebO", "Wrist shot accuracy"), ("ejvH", "Wrist shot power"),
+                  ("BBQK", "Slap shot accuracy"), ("JvCD", "Slap shot power")]),
+    ("Puck skills", [("zXqY", "Puck control"), ("dURo", "Passing"), ("NvCi", "Deking"),
+                     ("Wcju", "Hand-eye")]),
+    ("Senses", [("dLlV", "Offensive awareness"), ("ZaRf", "Poise"), ("XqhS", "Discipline")]),
+    ("Defense", [("pvTO", "Defensive awareness"), ("ytUT", "Stick checking"),
+                 ("SrRz", "Shot blocking"), ("VwrK", "Faceoffs")]),
+    ("Physical", [("wsio", "Body checking"), ("rYOP", "Strength"), ("Okso", "Aggression"),
+                  ("BUes", "Durability"), ("yBUg", "Fighting skill")]),
+]
+
+GOALIE_RATINGS = [
+    ("Saves", [("qrTD", "Glove high"), ("xuje", "Glove low"), ("lIcv", "Stick high"),
+               ("mhsm", "Stick low"), ("RNMn", "Five hole")]),
+    ("Movement", [("AdEb", "Speed"), ("qYyp", "Agility"), ("jxLo", "Shot recovery"),
+                  ("DjIk", "Endurance"), ("BUes", "Durability")]),
+    ("Reads", [("Bgdf", "Positioning"), ("HXim", "Vision"), ("quhN", "Breakaway"),
+               ("ZaRf", "Poise"), ("Okso", "Aggression")]),
+    ("Puck handling", [("HKiS", "Rebound control"), ("PhqU", "Poke check"),
+                       ("dURo", "Passing")]),
+]
+
+# Teams.iIBl. The XML calls it League Group. It names the same leagues in every
+# roster checked, while Teams.xMjj (League) is renumbered by some converters.
+LEAGUES = {
+    0: ("NHL", "NHL"),
+    7: ("AHL", "AHL"),
+    20: ("OHL", "OHL"),
+    31: ("WHL", "WHL"),
+    27: ("QMJHL", "QMJHL"),
+    18: ("SHL", "Sweden (SHL)"),
+    16: ("Liiga", "Finland (Liiga)"),
+    17: ("DEL", "Germany (DEL)"),
+    15: ("NLA", "Switzerland (NLA)"),
+    14: ("ELH", "Czech Republic (ELH)"),
+    19: ("CHL", "Champions Hockey League"),
+    38: ("INTL", "International"),
+    35: ("SPEC", "Special teams"),
+    48: ("CUST", "Custom and EASHL"),
+}
+LEAGUE_ORDER = list(LEAGUES)
+# Teams.xMjj values from here up are leagues added by mods.
+FIRST_ADDED_LEAGUE = 16
+
+# Country codes as labelled by Puck's NHL Modding Studio (nationality.toml, MIT).
+NATIONALITIES = {
+    0: "Canada", 14: "United States", 66: "Denmark", 67: "Finland", 68: "Norway",
+    69: "Sweden", 70: "Belarus", 71: "Estonia", 72: "Kazakhstan", 74: "Latvia",
+    75: "Lithuania", 76: "Russia", 77: "Ukraine", 78: "Austria", 81: "Croatia",
+    82: "Czech Republic", 83: "England", 84: "France", 85: "Germany", 86: "Hungary",
+    87: "Italy", 89: "Netherlands", 91: "Poland", 92: "Romania", 93: "Scotland",
+    95: "Slovakia", 96: "Slovenia", 97: "Switzerland", 98: "Australia", 109: "Japan",
+    110: "Liberia",
+}
+NO_NATIONALITY = 127

@@ -42,3 +42,14 @@ I’d love to add in Goalie Pad editing, and possibly Texture Importing so you c
 - DPyro on Operation Sports for sharing an NHL 14 XML to allow mapping and easy editing of these attributes.
 Generous open source contributors who made this tool’s dependencies, such as Tkinter and Pillow.
 Countless other modders who surely contributed in some way, I just didn’t directly use their work for this.
+
+
+## New editor (in progress)
+
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. So far it opens a roster and lets you find and look at everything in it. It doesn't change your files yet, so keep using `Run STEEL.bat` to edit traits and equipment.
+
+- Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
+- It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
+- The app's name is set in `editor/__init__.py`.
+- To run the tests: `python -m unittest`
+- The fonts (Archivo and Big Shoulders Display) are under the SIL Open Font License, included in `editor/web/fonts`.

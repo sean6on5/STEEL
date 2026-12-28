@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="editor-token" content="{{TOKEN}}">
+<title>{{APP}}</title>
+<link rel="icon" href="/icon.ico">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#/">{{APP}}</a>
+  <nav aria-label="Sections">
+    <a href="#/players">Players</a>
+    <a href="#/teams">Teams</a>
+    <a href="#/arenas">Arenas</a>
+  </nav>
+  <div class="search" id="search" hidden>
+    <input id="q" type="search" placeholder="Find a player, team or arena" autocomplete="off"
+      role="combobox" aria-label="Find a player, team or arena" aria-expanded="false"
+      aria-controls="results" aria-autocomplete="list">
+    <kbd aria-hidden="true">/</kbd>
+    <div id="results" role="listbox" aria-label="Matches" hidden></div>
+  </div>
+  <button class="file" id="open" type="button" hidden></button>
+</header>
+<p class="problem" id="problem" role="alert" hidden></p>
+<main id="main" tabindex="-1"></main>
+</body>
+</html>
