@@ -57,7 +57,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **What it reads from this folder**
 - `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
 - `audio.txt` and `audiocustom.txt`: the names the announcer can say, for the Name Audio list.
-- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Goalie gear gets pictures the same way from `pads`, `blocker`, `trapper`, `goaliestick` and `mask` folders, if you add them.
+- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Real players' faces go in `createplayer/named player heads` as `head_1082.png`, with names in its `head.txt`. Goalie gear gets pictures the same way from `pads`, `blocker`, `trapper`, `goaliestick` and `mask` folders, if you add them.
 - `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing careers. They're read once, then kept in the settings folder.
 
 **Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.

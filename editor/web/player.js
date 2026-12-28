@@ -167,36 +167,51 @@ function askNumber(title, value, max) {
   ]);
 }
 
-const pictureOf = (kind, n) => (schema.pictures[kind] || []).includes(n)
-  ? el("img", { src: `/picture/${kind}/${n}`, alt: "", width: 140, height: 108, loading: "lazy" }) : null;
+function pictureOf(kind, n) {
+  if (!(schema.pictures[kind] || []).includes(n)) return null;
+  const img = el("img", { src: `/picture/${kind}/${n}`, alt: "", loading: "lazy" });
+  // Real players' faces are flat textures. This frame narrows them to about the shape of a face.
+  return kind === "head" && schema.faces.includes(n) ? el("span", { class: "face" }, img) : img;
+}
 
-/** Pick by picture, by the player who has that head, or by number. */
-function pickHead(value) {
+const lastName = (label) => label.slice(label.indexOf(" ") + 1);
+
+/** Pick a head by picture, name or number. */
+function pickHead(p, value) {
   return new Promise((resolve) => {
     let chosen = null;
     const pick = (n) => { chosen = n; node.close(); };
-    const search = el("input", { type: "search", placeholder: "Search by number or player", "aria-label": "Search heads", oninput: () => draw() });
+    const search = el("input", { type: "search", placeholder: "Search by player or number", "aria-label": "Search heads", oninput: () => draw() });
     const results = el("div", { class: "results" });
+    const real = new Map(schema.heads.map((h) => [h.value, h.label]));
+    const named = schema.heads.filter((h) => h.label).sort((a, b) => collator.compare(lastName(a.label), lastName(b.label)) || collator.compare(a.label, b.label));
+    const unnamed = schema.heads.filter((h) => !h.label);
     // The create-a-player heads come before the few odd ones.
-    const numbers = [...(schema.pictures.head || [])].sort((a, b) => (b >= 60000) - (a >= 60000) || a - b);
+    const created = (schema.pictures.head || []).filter((n) => !real.has(n)).sort((a, b) => (b >= 60000) - (a >= 60000) || a - b)
+      .map((n) => ({ value: n, label: "" }));
+    const mine = fold(nameOf(p));
+    const button = (h) => el("button", { type: "button", "aria-pressed": String(h.value === value), onclick: () => pick(h.value) },
+      pictureOf("head", h.value) || el("span", { class: "blank" }, "No picture"), h.label && el("span", {}, h.label), el("span", { class: "quiet" }, String(h.value)));
     const draw = () => {
       const text = fold(search.value.trim());
-      const drawn = numbers.filter((n) => String(n).includes(text));
-      const named = schema.heads.filter((h) => fold(h.label).includes(text) || String(h.value).includes(text));
+      const words = text.split(/\s+/).filter(Boolean);
+      const wanted = (h) => words.every((w) => fold(h.label).includes(w) || String(h.value).includes(w));
       const typed = /^\d+$/.test(text) && Number(text) <= 65535 ? Number(text) : null;
-      const known = typed === null || drawn.includes(typed) || named.some((h) => h.value === typed);
+      const known = typed === null || [named, unnamed, created].some((list) => list.some((h) => h.value === typed));
+      const groups = [
+        [`Named ${nameOf(p)}`, text ? [] : named.filter((h) => fold(h.label) === mine)],
+        ["Create-a-player heads", created.filter(wanted)],
+        ["Real players", named.filter(wanted)],
+        ["Real players without a name in head.txt", unnamed.filter(wanted)],
+      ];
+      if (text) groups.splice(1, 0, groups.splice(2, 1)[0]); // a search is mostly for a player
       results.replaceChildren(
         ...(known ? [] : [el("button", { type: "button", onclick: () => pick(typed) }, `Use head number ${typed}`)]),
-        ...(drawn.length ? [el("h3", {}, "Heads with a picture"),
-          el("div", { class: "heads" }, drawn.map((n) => el("button", { type: "button", "aria-pressed": String(n === value), onclick: () => pick(n) },
-            pictureOf("head", n), String(n))))] : []),
-        ...(named.length ? [el("h3", {}, "Other heads in this roster, by the players who have them"),
-          el("div", { class: "named" }, named.map((h) => el("button", { type: "button", class: "link", "aria-pressed": String(h.value === value), onclick: () => pick(h.value) },
-            `${h.label} (${h.value})`)))] : []));
+        ...groups.filter(([, list]) => list.length).flatMap(([title, list]) => [el("h3", {}, title), el("div", { class: "heads" }, list.map(button))]));
       if (!results.children.length) results.append(el("p", {}, "Nothing matches."));
     };
     const node = el("dialog", { class: "wide", "aria-label": "Choose a head", onclose: () => { node.remove(); resolve(chosen); } },
-      el("h2", {}, "Choose a head"), search, results,
+      el("h2", {}, `Head for ${nameOf(p)}`), search, results,
       el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => node.close() }, "Cancel")));
     draw();
     document.body.append(node);
@@ -267,14 +282,14 @@ function personalData(p, row) {
     live(page, () => eye.replaceChildren(pictureOf("eyecolor", valueOf(page, "eyes") + 1) || ""));
     const head = el("button", { type: "button", class: "head", title: "Choose a head",
       onclick: async () => {
-        const chosen = await pickHead(valueOf(page, "head"));
+        const chosen = await pickHead(p, valueOf(page, "head"));
         if (chosen !== null && chosen !== valueOf(page, "head")) sendEdit(page, { head: chosen });
       } });
     live(page, () => {
       const n = valueOf(page, "head");
       const owner = schema.heads.find((h) => h.value === n);
       head.replaceChildren(pictureOf("head", n) || el("span", { class: "blank" }, "No picture"),
-        el("span", {}, `${n}${owner ? ` (${owner.label})` : ""}`), el("span", { class: "arrow" }, "▾"));
+        el("span", {}, owner?.label ? `${owner.label} (${n})` : String(n)), el("span", { class: "arrow" }, "▾"));
     });
 
     const audio = el("button", { type: "button", class: "chooser", title: "Choose the name audio", onclick: async () => {

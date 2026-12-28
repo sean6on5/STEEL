@@ -94,7 +94,9 @@ dialog input:is([type="search"], [type="number"]) {
 .eye img { display: block; width: 36px; height: 28px; }
 .gear img { display: block; width: auto; height: 56px; }
 .head { display: flex; align-items: center; gap: 8px; height: auto; padding: 4px 8px; border-radius: 0; text-align: left; }
-.head img, .head .blank { width: 70px; height: 54px; flex: none; }
+.head > img, .head .blank, .head .face { width: 70px; height: 54px; flex: none; }
+.face { display: block; position: relative; overflow: hidden; aspect-ratio: 140 / 108; }
+.face img { position: absolute; left: 11%; top: -5%; width: 78%; height: 151%; max-width: none; }
 .head .blank { display: grid; place-items: center; color: var(--quiet); font-size: 12px; background: var(--window); }
 .chooser { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 6px; border-radius: 0; text-align: left; }
 .chooser span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -159,11 +161,10 @@ button.main:hover { background: #094a8c; }
 .results { height: 56vh; overflow: auto; }
 .heads { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
 .heads button { height: auto; padding: 4px; }
-.heads img { display: block; width: 100%; height: auto; }
+.heads > button > * { display: block; overflow-wrap: anywhere; }
+.heads > button > img { width: 100%; height: auto; }
+.heads .blank { display: grid; place-items: center; aspect-ratio: 140 / 108; color: var(--quiet); font-size: 12px; background: var(--window); }
 .heads [aria-pressed="true"] { background: var(--select); border-color: var(--select-edge); }
-.named { columns: 3 200px; }
-.named button { display: block; padding: 2px 0; }
-.named [aria-pressed="true"] { font-weight: 600; }
 #unsaved { flex: none; margin-left: auto; color: #8a5a00; }
 .swatch { display: inline-block; width: 40px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 1px solid var(--edge); }
 .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 16px; }

@@ -244,6 +244,7 @@ class Roster:
             "listPictures": form.WORN_PICTURES,
             "textures": gear.textures(),
             "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
+            "faces": sorted(gear.faces()),
             "heads": self._real_heads(),
         }
 
@@ -276,15 +277,16 @@ class Roster:
         return lists
 
     def _real_heads(self):
-        """Head numbers with no exported picture, named after the players who use them."""
+        """Real players' heads, named by head.txt or else by who has them in this roster."""
+        names = gear.face_names()
+        known = set(gear.faces()) | set(names)
         drawn = set(gear.pictures().get("head", []))
-        users = {}
         for pid, bio in self._bios.items():
             head = bio.get_int("pPaD")
-            if head and head not in drawn:
-                users.setdefault(head, []).append(self.full_name(pid))
-        return sorted(({"value": head, "label": names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "")}
-                       for head, names in users.items() if names[0]), key=lambda o: o["label"])
+            if head and (head in known or head not in drawn):
+                known.add(head)
+                names.setdefault(head, self.full_name(pid))
+        return [{"value": head, "label": names.get(head, "")} for head in sorted(known)]
 
     def player(self, pid):
         """Every editable value for one player."""

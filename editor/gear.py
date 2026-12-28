@@ -4,6 +4,8 @@ csv/            the lists STEEL uses, such as stick.csv
 audio.txt       names the announcer says in full, as "11799 - Aagaard, Mikkel"
 audiocustom.txt last names only, as "30004 - Abbott"
 createplayer/   pictures exported from the game, such as createplayer/head/head60000.png
+createplayer/named player heads/
+                face textures of real players, such as head_1082.png, named in head.txt
 stick/, skate/  game textures, such as stick/texlib_61.rpsgl
 """
 
@@ -22,6 +24,9 @@ FALLBACK = {
     "visortint": ["None", "Dark", "Yellow", "Orange", "Green", "Light Blue", "Blue", "Red", "Purple", "Pink",
                   "White", "Sky", "Sunburst", "Aqua", "Haze"],
 }
+FACES = "named player heads"
+# Create-a-player heads have numbers from here up. They have proper portraits in createplayer/head.
+CREATED_HEADS = 30000
 FORMATS = {0x83F1: ("DXT1", 8), 0x83F2: ("DXT3", 16), 0x83F3: ("DXT5", 16)}
 RECORD = b"\x00\x01\x00\x30"
 MAX_TEXTURE = 64 * 1024 * 1024
@@ -45,21 +50,24 @@ def _text(path):
         return raw.decode("cp1252", errors="replace")
 
 
+def _names(path):
+    """Lines such as "11799 - Aagaard, Mikkel", as (number, last, first)."""
+    for line in _text(path).splitlines():
+        if m := re.fullmatch(r"\s*(\d+)\s*-\s*(.+?)\s*", line):
+            last, _, first = m.group(2).partition(",")
+            yield int(m.group(1)), last.strip(), first.strip()
+
+
 def audio(home=HOME):
     """Recorded names: value, last and, where the first name is part of it, first."""
-    def read(name):
-        for line in _text(home / name).splitlines():
-            if m := re.fullmatch(r"\s*(\d+)\s*-\s*(.+?)\s*", line):
-                yield int(m.group(1)), m.group(2)
     short = {}
-    for value, last in read("audiocustom.txt"):
+    for value, last, _ in _names(home / "audiocustom.txt"):
         short.setdefault(value, {"value": value, "last": last, "first": ""})
     full = []
-    for value, name in read("audio.txt"):
+    for value, last, first in _names(home / "audio.txt"):
         # audio.txt also lists some of the last-name recordings, under a player who uses them.
         if value not in short:
-            last, _, first = name.partition(",")
-            full.append({"value": value, "last": last.strip(), "first": first.strip()})
+            full.append({"value": value, "last": last, "first": first})
     return full + list(short.values())
 
 
@@ -84,6 +92,23 @@ def items(name, home=HOME):
     return [found[value] for value in sorted(found)]
 
 
+def faces(home=HOME):
+    """Files with the real players' faces, by head number."""
+    folder = home / "createplayer" / FACES
+    found = {}
+    for path in folder.iterdir() if folder.is_dir() else []:
+        m = re.fullmatch(r"head_(\d+)\.png", path.name, re.I)
+        if m and int(m.group(1)) < CREATED_HEADS:
+            found[int(m.group(1))] = path
+    return found
+
+
+def face_names(home=HOME):
+    """Whose face each number is, from head.txt: {1082: "Sidney Crosby"}."""
+    return {number: " ".join(filter(None, (first, last)))
+            for number, last, first in _names(home / "createplayer" / FACES / "head.txt")}
+
+
 def pictures(home=HOME):
     """Which numbers have a picture, for each folder in createplayer."""
     found = {}
@@ -93,6 +118,8 @@ def pictures(home=HOME):
             pattern = re.compile(re.escape(kind.name) + r"(\d+)\.png", re.I)
             found[kind.name.lower()] = sorted(
                 int(m.group(1)) for m in map(pattern.fullmatch, (p.name for p in kind.iterdir())) if m)
+    if real := faces(home):
+        found["head"] = sorted({*found.get("head", []), *real})
     return found
 
 
@@ -100,8 +127,12 @@ def picture(kind, number, home=HOME):
     """PNG bytes, or None. Both parts are checked, so a request can't reach other files."""
     if not kind.isalpha() or not number.isdecimal():
         return None
+    path = home / "createplayer" / kind / f"{kind}{int(number)}.png"
+    if kind == "head":
+        # A few low numbers are in both folders. The face is the one the game uses for the number.
+        path = faces(home).get(int(number), path)
     try:
-        return (home / "createplayer" / kind / f"{kind}{int(number)}.png").read_bytes()
+        return path.read_bytes()
     except OSError:
         return None
 
