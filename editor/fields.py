@@ -58,25 +58,27 @@ GOALIE_RATINGS = [
                        ("dURo", "Passing")]),
 ]
 
-# Teams.iIBl. The XML calls it League Group. It names the same leagues in every
-# roster checked, while Teams.xMjj (League) is renumbered by some converters.
+# Teams.iIBl, which the XML calls League Group. In the original game each one is a league, and the first
+# twelve are in the order of Teams.xMjj (League), from 0. The game goes by xMjj, but some converters renumber it.
 LEAGUES = {
     0: ("NHL", "NHL"),
     7: ("AHL", "AHL"),
-    20: ("OHL", "OHL"),
-    31: ("WHL", "WHL"),
-    27: ("QMJHL", "QMJHL"),
     18: ("SHL", "Sweden (SHL)"),
     16: ("Liiga", "Finland (Liiga)"),
     17: ("DEL", "Germany (DEL)"),
-    15: ("NLA", "Switzerland (NLA)"),
     14: ("ELH", "Czech Republic (ELH)"),
+    15: ("NLA", "Switzerland (NLA)"),
     19: ("CHL", "Champions Hockey League"),
     38: ("INTL", "International"),
+    20: ("OHL", "OHL"),
+    27: ("QMJHL", "QMJHL"),
+    31: ("WHL", "WHL"),
     35: ("SPEC", "Special teams"),
     48: ("CUST", "Custom and EASHL"),
 }
 LEAGUE_ORDER = list(LEAGUES)
+GAME_LEAGUES = LEAGUE_ORDER[:12]
+OTHER_TEAMS = (35, 48)  # special and custom teams
 # Teams.xMjj values from here up are leagues added by mods.
 FIRST_ADDED_LEAGUE = 16
 

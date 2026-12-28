@@ -124,7 +124,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/picture/card/7")[0], 200)
         self.assertEqual(self.json("GET", "/api/schema")[1]["pictures"]["card"], [7])
         self.assertEqual([league["name"] for league in self.json("GET", "/api/index")[1]["leagues"]],
-                         ["2020s", "Unavailable (QMJHL)", "Unavailable (Liiga)", "Added league 22"])
+                         ["2020s", "Unavailable (Liiga)", "Unavailable (QMJHL)", "Added league 22"])
         self.assertEqual(Settings(self.settings_path).folders(), {"mod": str(root.parent)})
         # A folder that went away is still remembered.
         file.parents[6].rename(self.folder / "away")

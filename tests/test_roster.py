@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
+from editor import roster
 from editor.overall import estimate
 from editor.roster import Roster, RosterError
 from tests.make_roster import write_roster
@@ -50,7 +52,21 @@ class RosterTest(unittest.TestCase):
         self.assertIsNone(karpat["arena"])  # points at an arena that isn't there
         self.assertEqual(karpat["name"], "Oulun Kärpät")
         self.assertEqual([lg["name"] for lg in self.roster.leagues],
-                         ["NHL", "QMJHL", "Finland (Liiga)", "Added league 22"])
+                         ["NHL", "Finland (Liiga)", "QMJHL", "Added league 22"])
+
+    def test_leagues_made_from_nhl_teams(self):
+        def team(number, group):
+            return SimpleNamespace(get_int={"xMjj": number, "iIBl": group}.get)
+        # As in a mod with a league for each decade, and the teams it doesn't use in league 15.
+        teams = [team(0, 0), team(1, 0), team(8, 0), team(3, 16), team(15, 7), team(15, 48), team(22, 0)]
+        self.assertTrue(roster._moved(teams))
+        keys = [roster._league_key(t, True) for t in teams]
+        self.assertEqual(keys, ["0", "7", "38", "16", "unused-7", "48", "added-22"])
+        self.assertEqual([roster._league_label(key)[1] for key in sorted(keys, key=roster._league_sort)], [
+            "NHL", "AHL", "Finland (Liiga)", "International", "Added league 22", "AHL (unused)", "Custom and EASHL"])
+        # The original's numbers, and those of a converter that puts everyone but the NHL in 15, say nothing new.
+        for others in ([team(1, 7), team(9, 20)], [team(15, 7), team(1, 35)]):
+            self.assertFalse(roster._moved([team(0, 0), *others]))
 
     def test_ratings_use_the_right_layout(self):
         self.assertEqual(self.roster.player(100)["values"]["rating:dURo"], 98)

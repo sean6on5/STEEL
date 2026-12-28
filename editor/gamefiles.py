@@ -46,7 +46,7 @@ WORN = {
 }
 MASK = "rendering/goaliehelmet/goaliehelmet_{}_{}_cm"
 
-# The game's name for each group of teams (Teams.iIBl), under every key it uses, with what the original says.
+# The game's name for each league, by its number in fields.LEAGUES, under every key it uses, with what the original says.
 # A mod may rename only some of them, so the first one that isn't the original's counts.
 LEAGUE_KEYS = {
     0: {"NHL": "NHL", "TXT_NHL": "NHL"},
@@ -57,10 +57,10 @@ LEAGUE_KEYS = {
     18: {"elitserien": "SHL", "TXT_ELITE_LEAGUE_ABBREV": "SHL"},
     16: {"SMLIIGA": "Liiga", "CHTM_LEAGUE_FINNISH": "Liiga"},
     17: {"DEL": "DEL", "TXT_LEAGUE_DEL": "DEL"},
-    15: {"TXT_LEAGUE_SWISS_LEAGUE": "National League", "National": "National"},
+    15: {"TXT_LEAGUE_SWISS_LEAGUE": "National League"},
     14: {"TXT_LEAGUE_O2_EXTRALIGA": "Extraliga ledniho hokeje"},
     19: {"TXT_LEAGUE_NORWAY": "Norway", "Norway": "Norway"},
-    38: {"International": "International", "TXT_INTERNATIONAL": "International"},
+    38: {"National": "National", "International": "International", "TXT_INTERNATIONAL": "International"},
 }
 
 
@@ -339,7 +339,7 @@ class GameFiles:
         return texture if texture.kind in images.BLOCKS else None
 
     def leagues(self):
-        """{league group: name} for the leagues that a mod, or the original's language file, has renamed."""
+        """{number in fields.LEAGUES: name} for the leagues that a mod, or the original's language file, has renamed."""
         for _, place in self.places:
             folder, _, name = LANGUAGE.rpartition("/")
             if name not in place.list(folder):

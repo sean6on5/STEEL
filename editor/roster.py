@@ -16,28 +16,38 @@ class RosterError(Exception):
     """The file can't be used. The message is written for the person."""
 
 
-def _league_key(team):
-    added = team.get_int("xMjj") or 0
-    if added >= f.FIRST_ADDED_LEAGUE:
-        return f"added-{added}"
-    return str(team.get_int("iIBl"))
+def _moved(teams):
+    """Whether a mod made leagues of its own by moving NHL teams, such as one for each decade."""
+    return len({team.get_int("xMjj") for team in teams if team.get_int("iIBl") == 0}
+               & set(range(len(f.GAME_LEAGUES)))) > 1
+
+
+def _league_key(team, moved):
+    """A league is known by its number in f.LEAGUES. Teams a mod took out of every league are "unused-"."""
+    number, group = team.get_int("xMjj") or 0, team.get_int("iIBl")
+    if number >= f.FIRST_ADDED_LEAGUE:
+        return f"added-{number}"
+    if not moved or group in f.OTHER_TEAMS:
+        return str(group)
+    return str(f.GAME_LEAGUES[number]) if number < len(f.GAME_LEAGUES) else f"unused-{group}"
 
 
 def _league_label(key):
-    if key.startswith("added-"):
-        number = key.split("-")[1]
+    kind, _, number = key.rpartition("-")
+    if kind == "added":
         return f"L{number}", f"Added league {number}"
-    return f.LEAGUES.get(int(key), (f"G{key}", f"League group {key}"))
+    label = f.LEAGUES.get(int(number), (f"G{number}", f"League group {number}"))
+    return tuple(f"{text} (unused)" for text in label) if kind else label
 
 
 def _league_sort(key):
-    if key.startswith("added-"):
-        return (1, int(key.split("-")[1]))
-    number = int(key)
-    if number in f.LEAGUE_ORDER:
-        # Special and custom teams go after leagues added by mods.
-        return (2 if number in (35, 48) else 0, f.LEAGUE_ORDER.index(number))
-    return (1, 1000 + number)
+    """The game's own order, then leagues added by mods, unused teams, and last the special and custom ones."""
+    kind, _, number = key.rpartition("-")
+    number = int(number)
+    if kind == "added":
+        return 1, number
+    order = f.LEAGUE_ORDER.index(number) if number in f.LEAGUE_ORDER else 1000 + number
+    return 2 if kind else 3 if number in f.OTHER_TEAMS else 0 if order < 1000 else 1, order
 
 
 def _color(record, codes):
@@ -102,6 +112,7 @@ class Roster:
     def _read_teams(self):
         arena_ids = {a["id"] for a in self.arenas}
         teams = []
+        moved = _moved(self._records(f.TEAMS))
         for r in self._records(f.TEAMS):
             arena = r.get_int("buDa")
             teams.append({
@@ -109,7 +120,8 @@ class Roster:
                 "name": r.get("YmkJ").strip() or r.get("QNTI").strip() or "Unnamed team",
                 "city": r.get("QNTI").strip(),
                 "abbr": r.get("xsnn").strip(),
-                "league": _league_key(r),
+                "league": _league_key(r, moved),
+                "group": r.get_int("iIBl"),
                 "arena": arena if arena in arena_ids else None,
                 "colors": [_color(r, ("ZXmA", "Mqej", "EUWQ")),
                            _color(r, ("XLfd", "iCHm", "qEvF"))],
@@ -188,7 +200,7 @@ class Roster:
         return estimate(rating, position)
 
     def named_leagues(self, names):
-        """The leagues with the names a mod gives them: {league group: name}."""
+        """The leagues with the names a mod gives them: {number in f.LEAGUES: name}."""
         renamed = {league["id"]: names[int(league["id"])] for league in self.leagues
                    if league["id"].isdecimal() and int(league["id"]) in names}
         shared = Counter(renamed.get(league["id"], league["name"]) for league in self.leagues)
@@ -272,9 +284,8 @@ class Roster:
         def options(teams):
             return none + sorted(({"value": t["id"] + 1, "label": t["name"]} for t in teams),
                                  key=lambda o: o["label"])
-        junior = {str(group) for group in f.JUNIOR_LEAGUES}
         return {"nhlTeams": options(self._nhl_teams()),
-                "juniorTeams": options(t for t in self.teams if t["league"] in junior)}
+                "juniorTeams": options(t for t in self.teams if t["group"] in f.JUNIOR_LEAGUES)}
 
     def _nhl_teams(self):
         return [t for t in self.teams if t["id"] <= 30]
@@ -435,8 +446,8 @@ class Roster:
             writes += [(r, "sVRt", stored) for r in self._roster_rows(pid)
                        if r.get_int("dXSB") == bio.get_int("dXSB") - 1]
         if key == "junior" and self._bits(f.BIOS, "AEHM"):
-            league = next((t["league"] for t in self.teams if t["id"] == stored - 1), "")
-            number = f.JUNIOR_LEAGUES.get(int(league) if league.isdecimal() else None, f.NO_JUNIOR_LEAGUE)
+            group = next((t["group"] for t in self.teams if t["id"] == stored - 1), None)
+            number = f.JUNIOR_LEAGUES.get(group, f.NO_JUNIOR_LEAGUE)
             writes.append((bio, "AEHM", number))
         return writes
 
