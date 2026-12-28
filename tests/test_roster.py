@@ -58,12 +58,12 @@ class RosterTest(unittest.TestCase):
         def team(number, group):
             return SimpleNamespace(get_int={"xMjj": number, "iIBl": group}.get)
         # As in a mod with a league for each decade, and the teams it doesn't use in league 15.
-        teams = [team(0, 0), team(1, 0), team(8, 0), team(3, 16), team(15, 7), team(15, 48), team(22, 0)]
+        teams = [team(0, 0), team(1, 0), team(8, 0), team(3, 16), team(15, 7), team(15, 20), team(15, 48), team(22, 0)]
         self.assertTrue(roster._moved(teams))
         keys = [roster._league_key(t, True) for t in teams]
-        self.assertEqual(keys, ["0", "7", "38", "16", "unused-7", "48", "added-22"])
-        self.assertEqual([roster._league_label(key)[1] for key in sorted(keys, key=roster._league_sort)], [
-            "NHL", "AHL", "Finland (Liiga)", "International", "Added league 22", "AHL (unused)", "Custom and EASHL"])
+        self.assertEqual(keys, ["0", "7", "38", "16", "none", "none", "48", "added-22"])
+        self.assertEqual([roster._league_label(key)[1] for key in sorted(set(keys), key=roster._league_sort)], [
+            "NHL", "AHL", "Finland (Liiga)", "International", "Added league 22", "(none)", "Custom and EASHL"])
         # The original's numbers, and those of a converter that puts everyone but the NHL in 15, say nothing new.
         for others in ([team(1, 7), team(9, 20)], [team(15, 7), team(1, 35)]):
             self.assertFalse(roster._moved([team(0, 0), *others]))

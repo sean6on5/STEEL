@@ -23,31 +23,34 @@ def _moved(teams):
 
 
 def _league_key(team, moved):
-    """A league is known by its number in f.LEAGUES. Teams a mod took out of every league are "unused-"."""
+    """A league is known by its number in f.LEAGUES. Teams a mod took out of every league are in "none"."""
     number, group = team.get_int("xMjj") or 0, team.get_int("iIBl")
     if number >= f.FIRST_ADDED_LEAGUE:
         return f"added-{number}"
     if not moved or group in f.OTHER_TEAMS:
         return str(group)
-    return str(f.GAME_LEAGUES[number]) if number < len(f.GAME_LEAGUES) else f"unused-{group}"
+    return str(f.GAME_LEAGUES[number]) if number < len(f.GAME_LEAGUES) else "none"
 
 
 def _league_label(key):
-    kind, _, number = key.rpartition("-")
-    if kind == "added":
+    if key == "none":
+        return "(none)", "(none)"
+    if key.startswith("added-"):
+        number = key.split("-")[1]
         return f"L{number}", f"Added league {number}"
-    label = f.LEAGUES.get(int(number), (f"G{number}", f"League group {number}"))
-    return tuple(f"{text} (unused)" for text in label) if kind else label
+    return f.LEAGUES.get(int(key), (f"G{key}", f"League group {key}"))
 
 
 def _league_sort(key):
-    """The game's own order, then leagues added by mods, unused teams, and last the special and custom ones."""
-    kind, _, number = key.rpartition("-")
-    number = int(number)
-    if kind == "added":
-        return 1, number
-    order = f.LEAGUE_ORDER.index(number) if number in f.LEAGUE_ORDER else 1000 + number
-    return 2 if kind else 3 if number in f.OTHER_TEAMS else 0 if order < 1000 else 1, order
+    """The game's own order, then leagues added by mods, teams in none, and last the special and custom ones."""
+    if key == "none":
+        return 2, 0
+    if key.startswith("added-"):
+        return 1, int(key.split("-")[1])
+    number = int(key)
+    if number in f.LEAGUE_ORDER:
+        return 3 if number in f.OTHER_TEAMS else 0, f.LEAGUE_ORDER.index(number)
+    return 1, 1000 + number
 
 
 def _color(record, codes):
