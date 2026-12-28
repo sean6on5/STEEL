@@ -137,10 +137,10 @@ const fixed = (text) => el("div", { class: "fixed" }, text);
 // ── Dialogs ────────────────────────────────────────────────────────────────
 
 /** Shows a dialog. It resolves to what the pressed button gives, or null if closed. */
-function dialog(title, body, buttons, { wide } = {}) {
+function dialog(title, body, buttons, { wide, tool, only } = {}) {
   return new Promise((resolve) => {
     let result = null;
-    const node = el("dialog", { class: wide ? "wide" : null, "aria-label": title, onclose: () => { node.remove(); resolve(result); } },
+    const node = el("dialog", { class: tool ? "tool" : wide ? "wide" : null, "aria-label": title, onclose: () => { node.remove(); resolve(result); } },
       el("h2", {}, title), body,
       el("div", { class: "buttons" }, buttons.map(({ label, give, main, node: made }) => {
         const button = made || el("button", { type: "button" });
@@ -148,7 +148,7 @@ function dialog(title, body, buttons, { wide } = {}) {
         if (main) button.classList.add("main");
         button.addEventListener("click", () => { result = give(); if (result !== undefined) node.close(); else result = null; });
         return button;
-      }), el("button", { type: "button", onclick: () => node.close() }, "Cancel")));
+      }), only ? null : el("button", { type: "button", onclick: () => node.close() }, "Cancel")));
     node.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.matches("input:not([type=checkbox])")) {
         e.preventDefault();

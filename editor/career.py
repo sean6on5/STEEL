@@ -1,6 +1,7 @@
 """Career statistics, which the game keeps in nhlng.db rather than in the roster."""
 
 from . import fields as f
+from .dbfile import MAX_RECORDS
 from .player_form import EditError
 
 PHASES = ("season", "playoffs")
@@ -159,6 +160,57 @@ class Career:
         before = [r for r in table.records[:at]]
         after = [r for r in table.records[at:] if r.get_int(PLAYER) != pid + 1]
         self.db.replace_records(table, before + records + after)
+
+    def set_careers(self, careers):
+        """Replaces the whole career of many players at once: {(player ID, goalie): {phase: rows}}."""
+        ready = {}
+        for (role, phase), table in self.tables.items():
+            new = []
+            for (pid, goalie), phases in careers.items():
+                if goalie == role:
+                    for row in phases[phase]:
+                        record = self.db.new_record(table)
+                        self._fill(record, pid, goalie, phase, row)
+                        new.append(record)
+            replaced = {pid + 1 for pid, goalie in careers if goalie == role}
+            kept = [r for r in table.records if r.get_int(PLAYER) not in replaced]
+            if len(kept) + len(new) > MAX_RECORDS:
+                raise EditError(f"That's {len(kept) + len(new):,} seasons, and the file can only hold {MAX_RECORDS:,}. "
+                                "Choose fewer teams.")
+            ready[role, phase] = sorted(kept + new, key=lambda r: (r.get_int(PLAYER), r.get_int(YEAR), r.get_int(LEAGUE)))
+        for key, records in ready.items():
+            if any(goalie == key[0] for _, goalie in careers):
+                self.db.replace_records(self.tables[key], records)
+
+    def _codes(self, goalie, phase):
+        return [YEAR, LEAGUE, TEAMS] + [code for _, code, *_ in self._columns(goalie, phase)]
+
+    def _content(self, record, codes):
+        return tuple(record.get(code).strip() if code == TEAMS else record.get_int(code) for code in codes)
+
+    def everyone(self):
+        """What is stored for each player: {(goalie, phase): {player ID: seasons}}, to compare with stored_form."""
+        found = {}
+        for (goalie, phase), table in self.tables.items():
+            codes, players = self._codes(goalie, phase), {}
+            for record in table.records:
+                players.setdefault(record.get_int(PLAYER) - 1, []).append(self._content(record, codes))
+            found[goalie, phase] = {pid: sorted(rows) for pid, rows in players.items()}
+        return found
+
+    def stored_form(self, rows, goalie, phase):
+        """The same for rows that aren't stored yet."""
+        codes, found = self._codes(goalie, phase), []
+        for row in self.fit(rows, goalie, phase)[0]:
+            record = self.db.new_record(self.tables[goalie, phase])
+            self._fill(record, 0, goalie, phase, row)
+            found.append(self._content(record, codes))
+        return sorted(found)
+
+    def names(self):
+        """Everyone's name by ID, as this file has them."""
+        bios = self.db.get_table(f.BIOS)
+        return {r.get_int("wBIz"): f"{r.get('HdeP')} {r.get('QbMR')}".strip() for r in bios.records} if bios else {}
 
     def name_of(self, pid):
         """The player this file has under an ID, to spot a file that doesn't go with the roster.

@@ -23,7 +23,7 @@ from .career import PHASES, with_totals
 
 FOLDER = "FHM Season Exports"
 PREPARED = "fhm-players.db"  # what was read from them, ready to use
-VERSION = 3
+VERSION = 4
 LEAGUES = ("NHL", "AHL")
 TEAM_ROOM = 11  # letters the game has for a season's teams
 # Where nhlng.db writes a team another way than FHM does.
@@ -134,6 +134,18 @@ def _stints(rows, goalie, teams, leagues):
     return found
 
 
+def _straighten(rows):
+    """FHM's 2023-24 playoffs are in the wrong columns: +/- holds points, PP G penalty minutes,
+    and so on. The season is recognized by +/- being goals plus assists for everyone."""
+    seasons = defaultdict(list)
+    for row in rows:
+        seasons[row["year"], row["leagueid"]].append(row)
+    for played in seasons.values():
+        if len(played) >= 20 and all(_int(r, "+/-") == _int(r, "g") + _int(r, "a") for r in played):
+            for r in played:
+                r.update({"+/-": r["pim"], "pim": r["ppg"], "ppg": r["shg"], "shg": r["sha"], "sog": r["sb"]})
+
+
 def _leagues(folder):
     return {row["leagueid"]: row["abbr"].strip() for row in _rows(folder / "league_data.csv")
             if row.get("abbr", "").strip() in LEAGUES}
@@ -231,6 +243,7 @@ def _read_export(folder, everyone, seen, old_names):
                     # FHM files WHA playoffs under the NHL. The regular season tells them apart.
                     elif phase == "season" or season not in elsewhere:
                         careers[row["playerid"]][role, phase].append(row)
+    _straighten([row for career in careers.values() for row in career["skater", "playoffs"]])
     found = []
     for number, career in careers.items():
         person = people[number]
@@ -455,6 +468,15 @@ class Library:
         finally:
             db.close()
         return json.loads(row[0]) if row else None
+
+    def many_stats(self, numbers):
+        """{person: stats} for the people asked for. Unknown ones are left out."""
+        db = self._connect()
+        try:
+            return {number: json.loads(stats) for number, stats in db.execute("SELECT id, stats FROM people")
+                    if number in numbers}
+        finally:
+            db.close()
 
     def person(self, number):
         """Everything there is on one person, with their ratings by the year each season ended."""
