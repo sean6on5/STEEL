@@ -981,6 +981,11 @@ async function importPlayer(selected) {
         parts.attributes.checked && found.year && table("Style", rest, found.attributes)),
       el("p", { class: "quiet" }, target.value ? "Equipment, traits, contract and team stay as they are." :
         "New players get default equipment, no traits and no team."));
+    if (parts.attributes.checked && found.year) {
+      preview.append(el("p", { class: "quiet" }, found.goalie
+        ? "Breakaway, poise, poke check and durability come in at 85 and endurance at 88, for you to adjust."
+        : "Hand-eye, poise and durability come in at 85, for you to adjust."));
+    }
     parts.bio.disabled = !target.value;
     if (!target.value && !parts.bio.checked) { parts.bio.checked = true; return draw(); }
     go.disabled = target.selectedIndex < 0 || !Object.values(parts).some((input) => input.checked);

@@ -62,6 +62,6 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.
 
-**Import from FHM** brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` with weights fitted to the original game's players. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
+**Import from FHM** brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` skill by skill, with an FHM 15 as 85. The middle and the size of a step can be changed at the top of that file. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
 
 **Overalls** are estimated from the ratings (`editor/overall.py`), because the game works them out itself and ignores the stored number.

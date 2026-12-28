@@ -101,13 +101,24 @@ def looks(person, fields):
     return {key: value for key, value in values.items() if key in fields}
 
 
+def penalties(person, year):
+    """Penalty minutes per game that season, or in the last one before it with enough games."""
+    minutes, games = {}, {}
+    for row in person["stats"]["season"]:
+        if not person["goalie"] and row["year"] <= year:
+            minutes[row["year"]] = minutes.get(row["year"], 0) + row["pim"]
+            games[row["year"]] = games.get(row["year"], 0) + row["gp"]
+    enough = [season for season, played in games.items() if played >= 10]
+    return minutes[max(enough)] / games[max(enough)] if enough else None
+
+
 def seasons(person):
     """Each season FHM rated someone in, with the overall the converted ratings would have."""
     found = []
     for year, skills in person["ratings"].items():
         place = convert.position(skills)
         found.append({"year": year, "position": place, "ability": skills["ability"],
-                      "overall": convert.overall(convert.convert(skills), place)})
+                      "overall": convert.overall(convert.convert(skills, penalties(person, year)), place)})
     return found
 
 
@@ -119,7 +130,7 @@ def best_season(rated):
 def attributes(person, year, fields):
     """The ratings, position, style and habits from one season."""
     skills = person["ratings"][year]
-    values = {key: value for key, value in convert.convert(skills).items() if key in fields}
+    values = {key: value for key, value in convert.convert(skills, penalties(person, year)).items() if key in fields}
     if "position" in fields and not person["goalie"]:
         values["position"] = convert.position(skills)
     return values

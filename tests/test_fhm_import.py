@@ -146,9 +146,24 @@ class ConvertTest(unittest.TestCase):
 
     def test_better_players_come_out_better(self):
         for place, number in (("c", 0), ("ld", 3), ("g", 4)):
-            fringe, regular, star = (convert.overall(convert.convert(self.skills(place, stars, skill)), number)
-                                     for stars, skill in ((1, 10), (3, 14), (5, 18)))
-            self.assertTrue(55 < fringe < 75 < regular < 88 < star <= 99, (place, fringe, regular, star))
+            fringe, middle, star = (convert.overall(convert.convert(self.skills(place, stars, skill)), number)
+                                     for stars, skill in ((1, 11), (3, 15), (5, 19)))
+            self.assertTrue(fringe < middle < star <= 99, (place, fringe, middle, star))
+
+    def test_the_middle(self):
+        skater = convert.convert({**self.skills("c", 3, 15), "passing": 17, "puckhandling": 19, "strength": 15})
+        self.assertEqual([skater[f"rating:{code}"] for code in ("AdEb", "dURo", "zXqY", "NvCi", "ZaRf")], [85, 88, 88, 91, 85])
+        goalie = convert.convert({**self.skills("g", 3, 15), "glove": 19, "lowshots": 17, "gpassing": 13, "gpuckhandling": 20})
+        self.assertEqual([goalie[f"rating:{code}"] for code in ("qrTD", "xuje", "RNMn", "dURo", "DjIk")], [91, 90, 88, 82, 88])
+
+    def test_discipline_follows_penalties(self):
+        def rating(*season):
+            person = {"goalie": False, "stats": {"season": [dict(zip(("year", "gp", "pim"), s)) for s in season]}}
+            return convert.convert(self.skills("c", 3, 15), fhm_import.penalties(person, 1990))["rating:XqhS"]
+        self.assertEqual(rating(), 85)
+        self.assertEqual(rating((1990, 80, 40)), 85)
+        # Too few games that year, so the one before counts. Later ones never do.
+        self.assertEqual(rating((1989, 40, 80), (1990, 2, 0), (1991, 80, 0)), 72)
 
     def test_limits(self):
         for skill in (0, 30):
