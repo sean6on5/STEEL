@@ -69,8 +69,8 @@ def chunkzip(data):
         raise ArchiveError("too big")
     out = bytearray()
     for _ in range(chunks):
-        while aligned and offset % 16 != 8:
-            offset += 8
+        if aligned:
+            offset += (8 - offset) % 16
         length, = struct.unpack_from(">I", data, offset)
         offset += 8 if aligned else 4
         chunk = data[offset:offset + length]
