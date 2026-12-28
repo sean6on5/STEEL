@@ -213,6 +213,10 @@ const SECTIONS = {
       leagueFilter(),
     ],
     matches: (r, v) => (!v.pos || r.item.pos === v.pos) && (!v.league || r.team?.league === v.league),
+    tools: () => [el("button", { type: "button", onclick: async () => {
+      await queue;
+      importPlayer(views.players.row?.item ?? null);
+    } }, "Import player from FHM…")],
     tabs: { "Personal Data": personalData, Attributes: attributes, Equipment: equipment, "Career Data": careerData },
   },
   teams: {
@@ -257,6 +261,7 @@ function makeView(name) {
       if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); view.list.scroller.focus(); }
     },
   });
+  view.tools = section.tools?.() || [];
   view.controls = [search, ...section.filters().map((f) => el("select", {
     "aria-label": f.all, onchange: (e) => { view.values[f.name] = e.target.value; applyFilters(name); },
   }, el("option", { value: "" }, f.all), f.options.map(([value, label]) => el("option", { value }, label))))];
@@ -306,11 +311,11 @@ function showSection(name) {
   tabBar($("sections"), Object.entries(SECTIONS).map(([key, s]) => [key, s.label]), name, showSection);
   if (!views[name]) {
     views[name] = makeView(name);
-    $("filters").replaceChildren(...views[name].controls);
+    $("filters").replaceChildren(...views[name].controls, ...views[name].tools);
     $("list").replaceChildren(views[name].list.node);
     applyFilters(name);
   } else {
-    $("filters").replaceChildren(...views[name].controls);
+    $("filters").replaceChildren(...views[name].controls, ...views[name].tools);
     $("list").replaceChildren(views[name].list.node);
     views[name].list.reveal();
     showDetail();
@@ -401,7 +406,7 @@ async function loadRoster() {
   schema = lists;
   sheet = null;
   setUnsaved(state.unsaved);
-  $("save").hidden = $("save-as").hidden = $("import").hidden = !db;
+  $("save").hidden = $("save-as").hidden = !db;
   views = {};
   $("file").textContent = state.file ? state.file.path : "";
   document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
@@ -494,10 +499,6 @@ async function saveAs() {
 
 $("save").addEventListener("click", () => save());
 $("save-as").addEventListener("click", saveAs);
-$("import").addEventListener("click", async () => {
-  await queue;
-  importPlayer(current === "players" ? views.players.row?.item ?? null : null);
-});
 window.addEventListener("beforeunload", (e) => { if (state.unsaved.length) e.preventDefault(); });
 $("open").addEventListener("click", () => openRoster());
 document.addEventListener("keydown", (e) => {

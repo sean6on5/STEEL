@@ -22,7 +22,8 @@ from . import convert
 from .career import PHASES, with_totals
 
 FOLDER = "FHM Season Exports"
-VERSION = 2
+PREPARED = "fhm-players.db"  # what was read from them, ready to use
+VERSION = 3
 LEAGUES = ("NHL", "AHL")
 TEAM_ROOM = 11  # letters the game has for a season's teams
 # Where nhlng.db writes a team another way than FHM does.
@@ -249,10 +250,10 @@ def _exports(folder):
                   key=lambda p: p.name, reverse=True)
 
 
-def _stamp(export):
-    """Changes when an export is replaced."""
-    return [(info.st_size, info.st_mtime_ns) for info in (
-        (export / name).stat() for name in ("player_master.csv", "player_ratings.csv") if (export / name).is_file())]
+def _sizes(export):
+    """Changes when an export is replaced, but not when it's copied to another computer."""
+    return [(export / name).stat().st_size for name in ("player_master.csv", "player_ratings.csv")
+            if (export / name).is_file()]
 
 
 class Library:
@@ -280,13 +281,16 @@ class Library:
     def _prepare(self):
         try:
             exports = _exports(self.folder)
-            if not exports:
-                self.state = {"state": "missing", "done": 0, "total": 0, "message": ""}
-                return
-            signature = json.dumps([VERSION, str(self.folder), [[p.name, *_stamp(p)] for p in exports]])
-            if not self._load(signature):
-                self._build(exports, signature)
-                self._load(signature)
+            here = {p.name: _sizes(p) for p in exports}
+            read = self._read_before()
+            # The ready-made file is enough without the exports it came from. It's only made again
+            # when a season was added or replaced, and only if that loses none of the others.
+            if read is None or (set(read) <= set(here) and here != read):
+                if not exports:
+                    self.state = {"state": "missing", "done": 0, "total": 0, "message": ""}
+                    return
+                self._build(exports, here)
+            self._load()
             self.state = {**self.state, "state": "ready"}
         except (OSError, sqlite3.Error, ValueError, KeyError, csv.Error) as ex:
             self.state = {**self.state, "state": "failed", "message": str(ex)}
@@ -294,25 +298,31 @@ class Library:
     def _connect(self, path=None):
         return sqlite3.connect(path or self.cache)
 
-    def _load(self, signature):
+    def _read_before(self):
+        """The exports the prepared file was made from, or None if there is no usable file."""
         if not self.cache.is_file():
-            return False
+            return None
         db = self._connect()
         try:
-            stored = db.execute("SELECT value FROM about WHERE name = 'signature'").fetchone()
-            if not stored or stored[0] != signature:
-                return False
+            version, exports = (db.execute("SELECT value FROM about WHERE name = ?", (name,)).fetchone()
+                                for name in ("version", "exports"))
+            return json.loads(exports[0]) if version[0] == str(VERSION) else None
+        except (sqlite3.Error, TypeError):
+            return None
+        finally:
+            db.close()
+
+    def _load(self):
+        db = self._connect()
+        try:
             self.people = [dict(zip(("id", "first", "last", "born", "nation", "goalie", "from", "to", "gp",
                                      "playoffs", "key", "lastKey", "pos"), row))
                            for row in db.execute("SELECT id, first, last, born, nation, goalie, start, stop, gp, "
                                                  "playoffs, key, lastkey, pos FROM people")]
-            return True
-        except sqlite3.Error:
-            return False
         finally:
             db.close()
 
-    def _build(self, exports, signature):
+    def _build(self, exports, sizes):
         self.state = {**self.state, "total": len(exports)}
         self.cache.parent.mkdir(parents=True, exist_ok=True)
         partial = self.cache.with_name(self.cache.name + ".partial")
@@ -336,7 +346,7 @@ class Library:
             db.execute("""UPDATE people SET start = (SELECT min(year) - 1 FROM ratings WHERE person = id),
                                             stop = (SELECT max(year) FROM ratings WHERE person = id)
                           WHERE start IS NULL""")
-            db.execute("INSERT INTO about VALUES ('signature', ?)", (signature,))
+            db.executemany("INSERT INTO about VALUES (?, ?)", [("version", str(VERSION)), ("exports", json.dumps(sizes))])
             db.commit()
         finally:
             db.close()

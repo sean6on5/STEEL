@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +96,29 @@ class FhmTest(unittest.TestCase):
         again = self.read(self.library.cache)
         self.assertEqual((again.status()["state"], again.status()["total"]), ("ready", 0))
         self.assertEqual(len(again.people), 5)
+
+    def test_the_prepared_file_works_alone(self):
+        library = Library(Path(self.folder.name) / "none", self.library.cache)
+        library.start()
+        library.thread.join(10)
+        self.assertEqual((library.status()["state"], len(library.people)), ("ready", 5))
+
+    def test_added_seasons_are_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder)
+            def people():
+                library = Library(place, place / "players.db")
+                library.start()
+                library.thread.join(10)
+                return library.status()["total"], sorted(p["last"] for p in library.people)
+            export(place, "2000-2001.lg", "1;One;First;1980-01-01;Canada\n", "", skater_rs="1;2000;5;0;9;1;1;1;1;0;0;0;1\n")
+            self.assertEqual(people(), (1, ["First"]))
+            export(place, "2001-2002.lg", "2;Two;Second;1981-01-01;Canada\n", "", skater_rs="2;2001;5;0;9;1;1;1;1;0;0;0;1\n")
+            self.assertEqual(people(), (2, ["First", "Second"]))
+            # One season alone doesn't push out the others.
+            shutil.rmtree(place / "2000-2001.lg")
+            (place / "2001-2002.lg" / "player_master.csv").write_text("PlayerId;First Name;Last Name;Date Of Birth\n")
+            self.assertEqual(people(), (0, ["First", "Second"]))
 
     def test_no_exports(self):
         library = Library(Path(self.folder.name) / "none", Path(self.folder.name) / "none.db")

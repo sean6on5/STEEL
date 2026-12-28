@@ -58,10 +58,10 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
 - `audio.txt` and `audiocustom.txt`: the names the announcer can say, for the Name Audio list.
 - `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Real players' faces go in `createplayer/named player heads` as `head_1082.png`, with names in its `head.txt`. Goalie gear gets pictures the same way from `pads`, `blocker`, `trapper`, `goaliestick` and `mask` folders, if you add them.
-- `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing players and careers. They're read once, then kept in the settings folder. The folder needs one export for each season you want ratings from.
+- `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing players and careers. `fhm-players.db` holds what was read from them, ready to use, and works without the exports. It's made again by itself when you add or replace a season, as long as the other seasons are there too.
 
 **Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.
 
-**Import from FHM** brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` skill by skill, with an FHM 15 as 85. The middle and the size of a step can be changed at the top of that file. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
+**Import player from FHM**, on the Players tab, brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` skill by skill, with an FHM 15 as 85. The middle and the size of a step can be changed at the top of that file. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
 
 **Overalls** are estimated from the ratings (`editor/overall.py`), because the game works them out itself and ignores the stored number.

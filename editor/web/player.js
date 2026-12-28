@@ -737,7 +737,7 @@ function careerStats(page) {
         el("div", { class: "switch", role: "group" }, Object.entries(PHASES).map(([key, label]) => el("button", {
           type: "button", "aria-pressed": String(key === phase), onclick: () => { phase = key; draw(career); } }, label))),
         el("button", { type: "button", onclick: addSeason }, "Add season"),
-        el("button", { type: "button", onclick: () => importCareer(page, career, store) }, "Import from FHM…")),
+        el("button", { type: "button", onclick: () => importCareer(page, career, store) }, "Import career from FHM…")),
       rows.length ? el("div", { class: "table-scroll" }, el("table", { class: "stats" },
         el("thead", {}, el("tr", {}, ["Season", "Lg", "Team"].map((name) => el("th", { scope: "col" }, name)),
           columns.map((c) => el("th", { scope: "col", class: "right", title: c.title }, c.label)), el("th"))),

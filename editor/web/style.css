@@ -46,12 +46,12 @@ header { display: flex; align-items: center; gap: 12px; padding: 8px; }
 
 .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 460px) minmax(0, 1fr); gap: 8px; padding-top: 1px; }
 .list-pane { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--edge); }
-.filters { display: flex; gap: 4px; padding: 4px; border-bottom: 1px solid var(--edge); }
+.filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: 1px solid var(--edge); }
 .filters input, .filters select {
   height: 28px; min-width: 0; padding: 0 6px; background: var(--panel); border: 1px solid var(--edge); border-radius: 0;
 }
-.filters input { flex: 1 1 140px; }
-.filters select { flex: 0 1 130px; }
+.filters input { flex: 1 1 100px; }
+.filters select { flex: 0 1 130px; min-width: 0; }
 
 .list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }

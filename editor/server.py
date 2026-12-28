@@ -17,7 +17,7 @@ from . import APP_NAME, fhm_import, gear
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
-from .fhm import Library, fold
+from .fhm import PREPARED, Library, fold
 from .player_form import EditError
 from .roster import Roster, RosterError
 
@@ -63,7 +63,7 @@ class Editor:
         self.picker = picker
         self.roster = None
         self.career = None
-        self.library = library or Library(gear.HOME / FHM_FOLDER, settings.path.with_name("fhm-careers.db"))
+        self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
         self.lock = threading.RLock()
 
     # ── Files ──────────────────────────────────────────────────────────────
