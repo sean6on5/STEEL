@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const POSITIONS = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defenseman", G: "Goalie" };
 const ROW = 24; // row height in pixels, the same as --row in style.css
 
-let state = { file: null, recent: [] };
+let state = { file: null, recent: [], unsaved: [] };
 let db = null;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -34,13 +34,23 @@ async function api(path, body) {
     throw new Error("The editor has stopped. Start it again.");
   }
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw Object.assign(new Error(data.error), { confirm: data.confirm });
   return data;
 }
 
 function showProblem(error) {
   $("problem").textContent = error ? error.message : "";
   $("problem").hidden = !error;
+}
+
+/** A short message in the status bar. It goes away when the list changes. */
+const note = (text) => { $("status").textContent = text; };
+
+function setUnsaved(names) {
+  state.unsaved = names;
+  $("save").disabled = !names.length;
+  $("unsaved").textContent = names.length ? "Unsaved changes" : "";
+  $("unsaved").title = names.join(", ");
 }
 
 const number = (n) => n.toLocaleString("en-US");
@@ -203,7 +213,7 @@ const SECTIONS = {
       leagueFilter(),
     ],
     matches: (r, v) => (!v.pos || r.item.pos === v.pos) && (!v.league || r.team?.league === v.league),
-    tabs: { "Personal Data": personalData, Attributes: attributes },
+    tabs: { "Personal Data": personalData, Attributes: attributes, Equipment: equipment, "Career Data": careerData },
   },
   teams: {
     label: "Teams", one: "team", rows: () => db.teamRows, total: () => db.teams.length, sort: 2,
@@ -338,35 +348,6 @@ const page = (...children) => el("div", { class: "page" }, children);
 const linkTo = (section, item) => el("button", { type: "button", class: "link", onclick: () => goTo(section, item) }, item.name);
 const swatch = (color) => [el("span", { class: "swatch", style: { backgroundColor: color } }), color];
 
-function personalData(p, row) {
-  return page(form([
-    ["First Name", p.first],
-    ["Height", `${Math.floor(p.height / 12)}' ${p.height % 12}"`],
-    ["Last Name", p.last],
-    ["Weight", p.weight && `${p.weight} lbs`],
-    ["Position", POSITIONS[p.pos] || p.pos],
-    ["Birth Date", p.born && birthday(p.born)],
-    [p.pos === "G" ? "Catches" : "Shoots", p.hand === "R" ? "Right" : "Left"],
-    ["Birth City", p.birthplace],
-    ["Jersey", String(row.jersey)],
-    ["Nationality", p.nation],
-    ["Player ID", String(p.id)],
-    ["Team", row.team ? linkTo("teams", row.team) : noTeam(p)],
-  ]));
-}
-
-function attributes(p) {
-  const groups = el("div", { class: "groups" });
-  const overall = p.overall !== null && el("p", { class: "overall" }, "Overall", el("b", {}, String(p.overall)));
-  api(`/api/ratings/${p.id}`).then((found) => {
-    if (!found.length) return groups.append("This player has no ratings in the roster.");
-    groups.append(...found.map((g) =>
-      el("fieldset", {}, el("legend", {}, g.name),
-        g.ratings.map((r) => el("div", {}, el("span", {}, r.name), el("span", {}, String(r.value)))))));
-  }).catch(showProblem);
-  return page(overall, groups);
-}
-
 function teamData(t) {
   const arena = db.arena.get(t.arena);
   return page(form([
@@ -388,7 +369,7 @@ function teamRoster(t) {
     { label: "Last Name", value: (r) => r.item.last },
     { label: "Pos", width: "52px", value: (r) => Object.keys(POSITIONS).indexOf(r.item.pos), text: (r) => r.item.pos },
     { label: "C/A", width: "52px", value: (r) => r.captaincy },
-    { label: "Overall", width: "76px", right: true, value: (r) => r.item.overall },
+    { label: "Est. Ovr", width: "80px", right: true, value: (r) => r.item.overall },
   ], {
     label: `${t.name} roster`, sort: 3,
     onOpen: (r) => goTo("players", r.item),
@@ -415,7 +396,12 @@ function arenaData(a) {
 // ── Opening a roster ───────────────────────────────────────────────────────
 
 async function loadRoster() {
-  db = state.file ? prepare(await api("/api/index")) : null;
+  const [index, lists] = state.file ? await Promise.all([api("/api/index"), api("/api/schema")]) : [];
+  db = index ? prepare(index) : null;
+  schema = lists;
+  sheet = null;
+  setUnsaved(state.unsaved);
+  $("save").hidden = $("save-as").hidden = !db;
   views = {};
   $("file").textContent = state.file ? state.file.path : "";
   document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
@@ -432,27 +418,80 @@ async function loadRoster() {
 
 let opening = false;
 
-async function openRoster(path) {
+async function openRoster(path, discard = false) {
   if (opening) return;
   opening = true;
   $("open").disabled = true;
   showProblem(null);
+  let ask = false;
   try {
-    const result = path ? await api("/api/open", { path }) : await api("/api/pick", {});
+    await queue;
+    const result = path ? await api("/api/open", { path, discard }) : await api("/api/pick", { discard });
     state = result;
     if (result.opened) await loadRoster();
   } catch (error) {
-    showProblem(error);
+    if (error.confirm) ask = true;
+    else showProblem(error);
   } finally {
     opening = false;
     $("open").disabled = false;
   }
+  if (!ask) return;
+  const answer = await dialog("Save your changes first?", el("p", {}, `There are unsaved changes in ${state.unsaved.join(" and ")}.`), [
+    { label: "Save", main: true, give: () => "save" },
+    { label: "Don't save", give: () => "discard" },
+  ]);
+  if (answer === "discard" || (answer === "save" && await save())) await openRoster(path, true);
 }
 
+/** Saves everything that changed. Returns whether it worked. */
+async function save(force = false) {
+  document.activeElement?.blur(); // finishes the value being typed
+  await queue;
+  if (!state.unsaved.length) return true;
+  const names = state.unsaved.join(" and ");
+  try {
+    const result = await api("/api/save", { force });
+    setUnsaved(result.unsaved);
+    showProblem(null);
+    note(`Saved ${names}.`);
+    return true;
+  } catch (error) {
+    if (!error.confirm) { showProblem(error); return false; }
+    const go = await dialog("Save over the newer file?", el("p", {}, `${error.message} Saving now replaces those changes.`),
+      [{ label: "Save anyway", give: () => true }]);
+    return go ? save(true) : false;
+  }
+}
+
+async function saveAs() {
+  document.activeElement?.blur();
+  await queue;
+  try {
+    const result = await api("/api/save-as", {});
+    if (!result.saved) return;
+    Object.assign(state, result);
+    setUnsaved(result.unsaved);
+    $("file").textContent = state.file.path;
+    document.title = `${state.file.name} - ${APP_NAME}`;
+    note(`Saved ${state.file.name}.`);
+  } catch (error) {
+    showProblem(error);
+  }
+}
+
+$("save").addEventListener("click", () => save());
+$("save-as").addEventListener("click", saveAs);
+window.addEventListener("beforeunload", (e) => { if (state.unsaved.length) e.preventDefault(); });
 $("open").addEventListener("click", () => openRoster());
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey)) return;
-  if (e.key === "o") {
+  if (document.querySelector("dialog[open]")) {
+    if ("os".includes(e.key)) e.preventDefault();
+  } else if (e.key === "s") {
+    e.preventDefault();
+    if (db) save();
+  } else if (e.key === "o") {
     e.preventDefault();
     openRoster();
   } else if (e.key === "f" && db) {

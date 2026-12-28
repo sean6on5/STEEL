@@ -91,3 +91,52 @@ NATIONALITIES = {
     110: "Liberia",
 }
 NO_NATIONALITY = 127
+
+SKATER_GEAR = "xmja"
+GOALIE_GEAR = "fMVl"
+
+# Red, green and blue fields for each color zone of a goalie's gear.
+GOALIE_COLORS = {
+    "pads": [
+        ("xRvH", "prrg", "UiLD"),
+        ("Husc", "zIwv", "CVIo"),
+        ("jssK", "zGwt", "GHIO"),
+        ("dNBD", "tzFU", "QORH"),
+        ("RLBl", "JxFS", "wgRx"),
+        ("ncCO", "fayF", "azSK"),
+        ("DmCo", "TMyz", "iFSc"),
+        ("SGUg", "qskT", "vlEQ"),
+        ("qIUi", "mukx", "vTEK"),
+    ],
+    "blocker": [
+        ("RwdQ", "tidD", "MfNM"),
+        ("DjWj", "fJeU", "aIGv"),
+        ("bVWF", "fTeS", "WGGJ"),
+        ("lEPM", "peXr", "QvzQ"),
+        ("xOPa", "ZQXx", "kBzm"),
+        ("XpUJ", "zDUe", "CKEF"),
+        ("HnUv", "LBUY", "ucEj"),
+        ("KTCD", "SVic", "PwSn"),
+        ("mJCN", "Wjim", "PqSp"),
+    ],
+    "trapper": [
+        ("kVoD", "ATQo", "JuEb"),
+        ("uirw", "KALj", "rRHg"),
+        ("ukrS", "muLh", "TfHu"),
+        ("oFib", "gnCE", "dmyD"),
+        ("Ezip", "UpCK", "lcyZ"),
+        ("aghu", "qCJR", "PLxS"),
+        ("OOhg", "GQJL", "vNxw"),
+        ("Huvs", "DkrL", "ihfE"),
+        ("DAvu", "bird", "Grfy"),
+    ],
+    "stick": [
+        ("MhDJ", "EDzu", "BKnV"),
+        ("qyAq", "ioEd", "Xdkm"),
+        ("yEAM", "OmEb", "nnkA"),
+    ],
+}
+
+# Teams.iIBl of the three junior leagues, and the Player Bios "CHL League" value of each.
+JUNIOR_LEAGUES = {20: 10, 27: 11, 31: 12}
+NO_JUNIOR_LEAGUE = 1

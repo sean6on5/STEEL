@@ -46,9 +46,19 @@ Countless other modders who surely contributed in some way, I just didn’t dire
 
 ## New editor (in progress)
 
-An all-in-one editor for players, teams and arenas is being built in the `editor` folder. So far it opens a roster and lets you find and look at everything in it. It doesn't change your files yet, so keep using `Run STEEL.bat` to edit traits and equipment.
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players can be edited. Teams and arenas can only be looked at so far.
 
 - Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
+- Nothing is written until you press Save (Ctrl+S). The first save keeps the original beside it as a `.bak` file.
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
+
+**What it reads from this folder**
+- `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
+- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Goalie gear gets pictures the same way from `pads`, `blocker`, `trapper`, `goaliestick` and `mask` folders, if you add them.
+- `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing careers. They're read once, then kept in the settings folder.
+
+**Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.
+
+**Overalls** are estimated from the ratings (`editor/overall.py`), because the game works them out itself and ignores the stored number.

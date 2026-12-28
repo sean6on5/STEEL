@@ -1,11 +1,15 @@
-"""Reads players, teams and arenas out of an NHL Legacy roster file."""
+"""An open NHL Legacy roster: lists its players, teams and arenas, and edits players."""
 
 import struct
+from collections import Counter
 from datetime import date
 
-from eadb import EADatabase
-
 from . import fields as f
+from . import gear
+from . import player_form as form
+from .dbfile import DbFile
+from .overall import estimate
+from .player_form import EditError
 
 
 class RosterError(Exception):
@@ -52,7 +56,7 @@ def _birth_date(bio):
 class Roster:
     def __init__(self, path):
         self.path = path
-        self.db = EADatabase()
+        self.db = DbFile()
         try:
             self.db.load(path)
         except OSError as ex:
@@ -71,6 +75,8 @@ class Roster:
         self._bios = self._by_id(f.BIOS)
         self._skaters = self._by_id(f.SKATER_AI)
         self._goalies = self._by_id(f.GOALIE_AI)
+        self._gear = {False: self._by_id(f.SKATER_GEAR), True: self._by_id(f.GOALIE_GEAR)}
+        self._schema = {goalie: self._describe(goalie) for goalie in (False, True)}
         self.arenas = self._read_arenas()
         self.leagues, self.teams = self._read_teams()
         self.memberships = self._read_memberships()
@@ -80,6 +86,8 @@ class Roster:
         return self.db.get_table(table).records
 
     def _by_id(self, table):
+        if self.db.get_table(table) is None:
+            return {}
         return {r.get_int("wBIz"): r for r in self._records(table)}
 
     def _read_arenas(self):
@@ -133,38 +141,50 @@ class Roster:
 
     def _read_players(self):
         lookup = self._index_to_player()
-        free_agents = {lookup.get(r.get_int("XSWT")) for r in self._records(f.FREE_AGENTS)}
-        team_ids = {t["id"] for t in self.teams}
+        self._free_agents = {lookup.get(r.get_int("XSWT")) for r in self._records(f.FREE_AGENTS)}
+        self._team_ids = {t["id"] for t in self.teams}
         players, empty = [], 0
         for pid, bio in self._bios.items():
-            first, last = bio.get("HdeP").strip(), bio.get("QbMR").strip()
-            if not first and not last:
+            if bio.get("HdeP").strip() or bio.get("QbMR").strip():
+                players.append(self._player(pid))
+            else:
                 empty += 1  # unused created-player slot
-                continue
-            # Player Bios stores Teams.vfEq + 1, with 0 for no team.
-            team = (bio.get_int("dXSB") or 0) - 1
-            team = team if team in team_ids else None
-            weight = bio.get_int("sNZW")
-            nationality = bio.get_int("Lelh")
-            ratings = self._goalies.get(pid) or self._skaters.get(pid)
-            players.append({
-                "id": pid,
-                "first": first,
-                "last": last,
-                "pos": f.POSITIONS.get(bio.get_int("vjla"), "?"),
-                "hand": "R" if bio.get_int("GRkp") else "L",
-                "jersey": bio.get_int("sVRt"),
-                "height": (bio.get_int("ypBQ") or 0) + f.HEIGHT_OFFSET,
-                "weight": weight + f.WEIGHT_OFFSET if weight else None,
-                "born": _birth_date(bio),
-                "birthplace": bio.get("MFzJ").strip(),
-                "nation": None if nationality == f.NO_NATIONALITY
-                          else f.NATIONALITIES.get(nationality, f"Country {nationality}"),
-                "overall": ratings.get_int("eWUF") + f.RATING_OFFSET if ratings else None,
-                "team": team,
-                "freeAgent": team is None and pid in free_agents,
-            })
         return players, empty
+
+    def _player(self, pid):
+        bio = self._bios[pid]
+        # Player Bios stores Teams.vfEq + 1, with 0 for no team.
+        team = (bio.get_int("dXSB") or 0) - 1
+        team = team if team in self._team_ids else None
+        weight = bio.get_int("sNZW")
+        nationality = bio.get_int("Lelh")
+        ratings = self._goalies.get(pid) or self._skaters.get(pid)
+        return {
+            "id": pid,
+            "first": bio.get("HdeP").strip(),
+            "last": bio.get("QbMR").strip(),
+            "pos": f.POSITIONS.get(bio.get_int("vjla"), "?"),
+            "hand": "R" if bio.get_int("GRkp") else "L",
+            "jersey": bio.get_int("sVRt"),
+            "height": (bio.get_int("ypBQ") or 0) + f.HEIGHT_OFFSET,
+            "weight": weight + f.WEIGHT_OFFSET if weight else None,
+            "born": _birth_date(bio),
+            "birthplace": bio.get("MFzJ").strip(),
+            "nation": None if nationality == f.NO_NATIONALITY
+                      else f.NATIONALITIES.get(nationality, f"Country {nationality}"),
+            "overall": self._overall(ratings, bio.get_int("vjla")),
+            "team": team,
+            "freeAgent": team is None and pid in self._free_agents,
+        }
+
+    @staticmethod
+    def _overall(record, position):
+        if record is None:
+            return None
+        def rating(code):
+            stored = record.get_int(code)
+            return None if stored is None else stored + f.RATING_OFFSET
+        return estimate(rating, position)
 
     def index(self):
         """Everything the browser needs to list, search and cross-link."""
@@ -176,16 +196,231 @@ class Roster:
             "memberships": self.memberships,
         }
 
-    def ratings(self, player_id):
-        """Rating groups for one player, or None if the player isn't in the roster."""
-        if player_id not in self._bios:
-            return None
-        goalie = self._goalies.get(player_id)
-        record = goalie or self._skaters.get(player_id)
+    # ── Editing players ────────────────────────────────────────────────────
+
+    def _record(self, pid, table):
+        """The player's row in one of the tables a player form uses, or None."""
+        rows = {f.BIOS: self._bios, f.SKATER_AI: self._skaters, f.GOALIE_AI: self._goalies,
+                f.SKATER_GEAR: self._gear[False], f.GOALIE_GEAR: self._gear[True]}[table]
+        return rows.get(pid)
+
+    def _bits(self, table, code):
+        found = self.db.get_table(table)
+        return next((x.bit_count for x in found.fields if x.name == code), None) if found else None
+
+    def _describe(self, goalie):
+        """The fields this file has. Older games lack some."""
+        return {key: (field, bits) for key, field in form.schema_fields(goalie).items()
+                if (bits := self._bits(field.table, field.code))}
+
+    def is_goalie(self, pid):
+        return self._bios[pid].get_int("vjla") == 4
+
+    def find(self, pid):
+        if pid not in self._bios:
+            raise EditError("That player isn't in this roster.")
+        return self._bios[pid]
+
+    def full_name(self, pid):
+        bio = self.find(pid)
+        return f"{bio.get('HdeP')} {bio.get('QbMR')}".strip()
+
+    def schema(self):
+        """Everything the page needs to draw the player tabs."""
+        groups = {False: f.SKATER_RATINGS, True: f.GOALIE_RATINGS}
+        return {
+            **{("goalie" if goalie else "skater"): {
+                "fields": {key: field.describe(bits) for key, (field, bits) in self._schema[goalie].items()},
+                "ratings": [{"name": name, "keys": [f"rating:{code}" for code, _ in items]}
+                            for name, items in groups[goalie]],
+            } for goalie in (False, True)},
+            "traits": gear.items("traits"),
+            "lists": {**{name: gear.items(name) for name in (
+                          "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
+                          "visortint", "jerseytuck")},
+                      **self._team_lists(), **self._worn_lists()},
+            "pictures": gear.pictures(),
+            "listPictures": form.WORN_PICTURES,
+            "textures": gear.textures(),
+            "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
+            "heads": self._real_heads(),
+        }
+
+    def _team_lists(self):
+        # Both store Teams.vfEq + 1, with 0 for no team. NHL team fields only reach team 30.
+        none = [{"value": 0, "label": "None"}]
+        def options(teams):
+            return none + sorted(({"value": t["id"] + 1, "label": t["name"]} for t in teams),
+                                 key=lambda o: o["label"])
+        junior = {str(group) for group in f.JUNIOR_LEAGUES}
+        return {"nhlTeams": options(t for t in self.teams if t["id"] <= 30),
+                "juniorTeams": options(t for t in self.teams if t["league"] in junior)}
+
+    def _worn_lists(self):
+        """Goalie gear by number, with how many goalies wear it and one of them as a hint."""
+        rows = [(pid, r) for pid, r in self._gear[True].items() if pid in self._bios]
+        best = {pid: self._overall(self._goalies.get(pid), 4) or 0 for pid, _ in rows}
+        rows.sort(key=lambda row: -best[row[0]])
+        have = gear.pictures()
+        lists = {}
+        for name, code in form.WORN.items():
+            values = [(r.get_int(code), pid) for pid, r in rows]
+            count, example = Counter(v for v, _ in values), {}
+            for value, pid in values:
+                example.setdefault(value, self.full_name(pid))
+            numbers = set(count) | set(have.get(form.WORN_PICTURES.get(name), []))
+            lists[name] = [{"value": n, "label": f"#{n}" + (
+                f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
+                for n in sorted(numbers - {None})]
+        return lists
+
+    def _real_heads(self):
+        """Head numbers with no exported picture, named after the players who use them."""
+        drawn = set(gear.pictures().get("head", []))
+        users = {}
+        for pid, bio in self._bios.items():
+            head = bio.get_int("pPaD")
+            if head and head not in drawn:
+                users.setdefault(head, []).append(self.full_name(pid))
+        return sorted(({"value": head, "label": names[0] + (f" and {len(names) - 1} more" if len(names) > 1 else "")}
+                       for head, names in users.items() if names[0]), key=lambda o: o["label"])
+
+    def player(self, pid):
+        """Every editable value for one player."""
+        bio = self.find(pid)
+        goalie = self.is_goalie(pid)
+        values = {}
+        for key, (field, _) in self._schema[goalie].items():
+            record = self._record(pid, field.table)
+            if record:
+                stored = record.get(field.code) if isinstance(field, form.Text) else record.get_int(field.code)
+                values[key] = stored if isinstance(field, form.Text) else field.show(stored)
+        values["born"] = _birth_date(bio)
+        skill = self._record(pid, form.AI[goalie])
+        if skill:
+            slots = (skill.get_int(code) for code in form.TRAIT_SLOTS)
+            values["traits"] = [trait for trait in slots if trait]
+        wear = self._gear[True].get(pid) if goalie else None
+        if wear:
+            for part, zones in f.GOALIE_COLORS.items():
+                for i, codes in enumerate(zones):
+                    values[f"color:{part}:{i}"] = _color(wear, codes)
+        return {
+            "player": self._player(pid),
+            "goalie": goalie,
+            "values": values,
+            "jerseys": {m["team"]: m["jersey"] for m in self.memberships if m["player"] == pid},
+        }
+
+    def edit(self, pid, changes):
+        """Changes some of a player's values. If any of them is refused, none are made."""
+        bio = self.find(pid)
+        goalie = self.is_goalie(pid)
+        if not isinstance(changes, dict):
+            raise EditError("Bad request.")
+        writes = []  # (record, code, stored value)
+        for key, value in changes.items():
+            writes += self._writes(pid, goalie, key, value)
+        names = {code: value for record, code, value in writes if record is bio and code in ("HdeP", "QbMR")}
+        if names and not any(names.get(code, bio.get(code)).strip() for code in ("HdeP", "QbMR")):
+            raise EditError("A player needs a first or last name.")
+        for record, code, value in writes:
+            record.set(code, value if isinstance(value, str) else str(value))
+        if writes:
+            self.db.dirty = True
+            self._refresh(pid)
+        return self.player(pid)
+
+    def _writes(self, pid, goalie, key, value):
+        bio = self._bios[pid]
+        kind, _, rest = key.partition(":")
+        if key == "born":
+            return [(bio, code, stored) for code, stored in form.store_date(value).items()]
+        if key == "traits":
+            return self._trait_writes(self._record(pid, form.AI[goalie]), value)
+        if kind == "color":
+            part, _, zone = rest.partition(":")
+            zones = f.GOALIE_COLORS.get(part, [])
+            wear = self._gear[True].get(pid) if goalie else None
+            if not wear or not zone.isdecimal() or int(zone) >= len(zones):
+                raise EditError("That color can't be changed.")
+            try:
+                rgb = bytes.fromhex(value.removeprefix("#"))
+                assert len(rgb) == 3
+            except (AttributeError, TypeError, ValueError, AssertionError):
+                raise EditError("That isn't a color.") from None
+            return [(wear, code, level) for code, level in zip(zones[int(zone)], rgb)]
+        if kind == "jersey" and rest:
+            rows = [r for r in self._roster_rows(pid) if str(r.get_int("dXSB")) == rest]
+            if not rows:
+                raise EditError("That player isn't on that team.")
+            stored = form.CAREER["jersey"].store(value, 7)
+            return [(r, "sVRt", stored) for r in rows]
+
+        if key not in self._schema[goalie]:
+            raise EditError(f"{key} can't be changed for this player.")
+        field, bits = self._schema[goalie][key]
+        record = self._record(pid, field.table)
         if record is None:
-            return []
-        layout = f.GOALIE_RATINGS if goalie else f.SKATER_RATINGS
-        return [{"name": group,
-                 "ratings": [{"name": label, "value": record.get_int(code) + f.RATING_OFFSET}
-                             for code, label in items]}
-                for group, items in layout]
+            raise EditError(f"This player has no {field.label.lower()} in the roster to change.")
+        stored = field.store(value, bits)
+        writes = [(record, field.code, stored)]
+        if key == "position" and stored not in field.options:
+            raise EditError("A skater can't be turned into a goalie.")
+        if key == "jersey":
+            # The game keeps a copy of the number on the player's own team.
+            writes += [(r, "sVRt", stored) for r in self._roster_rows(pid)
+                       if r.get_int("dXSB") == bio.get_int("dXSB") - 1]
+        if key == "junior" and self._bits(f.BIOS, "AEHM"):
+            league = next((t["league"] for t in self.teams if t["id"] == stored - 1), "")
+            number = f.JUNIOR_LEAGUES.get(int(league) if league.isdecimal() else None, f.NO_JUNIOR_LEAGUE)
+            writes.append((bio, "AEHM", number))
+        return writes
+
+    @staticmethod
+    def _trait_writes(record, traits):
+        slots = form.TRAIT_SLOTS
+        if record is None:
+            raise EditError("This player has no traits in the roster to change.")
+        top = (1 << record._fmap[slots[0]].bit_count) - 1
+        if not isinstance(traits, list) or any(type(t) is not int or not 0 < t <= top for t in traits):
+            raise EditError(f"A trait has to be a number from 1 to {top}.")
+        if len(set(traits)) < len(traits):
+            raise EditError("A player can't have the same trait twice.")
+        if len(traits) > len(slots):
+            raise EditError(f"A player can have {len(slots)} traits at most.")
+        # The game's own rosters fill the slots from the first, lowest trait first.
+        filled = sorted(traits) + [0] * (len(slots) - len(traits))
+        return list(zip([record] * len(slots), slots, filled))
+
+    def _roster_rows(self, pid):
+        lookup = self._index_to_player()
+        return [r for r in self._records(f.ROSTERS) if lookup.get(r.get_int("XSWT")) == pid]
+
+    def _refresh(self, pid):
+        """Brings the lists up to date after an edit."""
+        self.players = [self._player(pid) if p["id"] == pid else p for p in self.players]
+        self.memberships = self._read_memberships()
+
+    def copy(self, source, targets, keys):
+        """Copies equipment, colors or traits from one player to others of the same kind."""
+        self.find(source)
+        goalie = self.is_goalie(source)
+        allowed = set(form.EQUIPMENT[goalie]) | {"traits", "colors"}
+        if not keys or not set(keys) <= allowed:
+            raise EditError("Choose what to copy.")
+        for pid in targets:
+            self.find(pid)
+            if self.is_goalie(pid) != goalie:
+                raise EditError("Skaters and goalies can't share equipment or traits.")
+        have = self.player(source)["values"]
+        wanted = {key: value for key, value in have.items()
+                  if key in keys or (key.startswith("color:") and "colors" in keys)}
+        targets = [pid for pid in targets if pid != source]
+        # Work out every change first, so a refused one leaves everybody as they were.
+        writes = [write for pid in targets for key, value in wanted.items()
+                  for write in self._writes(pid, goalie, key, value)]
+        for record, code, value in writes:
+            record.set(code, str(value))
+        self.db.dirty = self.db.dirty or bool(writes)
+        return len(targets)

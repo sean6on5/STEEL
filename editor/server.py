@@ -4,73 +4,205 @@ import html
 import json
 import os
 import secrets
+import struct
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import APP_NAME
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import APP_NAME, gear
+from .career import PHASES, Career
+from .dbfile import ChangedOnDisk, DbFile, SaveError
+from .fhm import FOLDER as FHM_FOLDER
+from .fhm import Library
+from .player_form import EditError
 from .roster import Roster, RosterError
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
+    "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
-MAX_BODY = 64 * 1024
+MAX_BODY = 1024 * 1024
 
 
 class PickerUnavailable(Exception):
     pass
 
 
-def pick_file(start_dir):
-    """Path chosen in the system's Open dialog, or None if it was cancelled."""
+class Unsaved(Exception):
+    """Opening another file now would lose changes."""
+
+
+def pick_file(mode, start_dir, name=""):
+    """Path chosen in the system's Open or Save dialog, or None if it was cancelled."""
     package_root = str(Path(__file__).parent.parent)
     result = subprocess.run(
-        [sys.executable, "-m", "editor.pick_file", start_dir],
+        [sys.executable, "-m", "editor.pick_file", mode, start_dir, name],
         cwd=package_root, capture_output=True)
     if result.returncode:
         raise PickerUnavailable(
-            "Couldn't show the Open dialog. Drag a roster onto the launcher instead.")
+            "Couldn't show the file dialog. Drag a roster onto the launcher instead.")
     return result.stdout.decode("utf-8") or None
 
 
-class Editor:
-    """The open roster and the recent list, shared by all requests."""
+def _describe(path):
+    return {"path": path, "name": os.path.basename(path), "folder": os.path.basename(os.path.dirname(path))}
 
-    def __init__(self, settings, picker=pick_file):
+
+class Editor:
+    """The open files and the settings, shared by all requests."""
+
+    def __init__(self, settings, picker=pick_file, library=None):
         self.settings = settings
         self.picker = picker
         self.roster = None
-        self.lock = threading.Lock()
+        self.career = None
+        self.library = library or Library(gear.HOME / FHM_FOLDER, settings.path.with_name("fhm-careers.db"))
+        self.lock = threading.RLock()
 
-    def open(self, path):
+    # ── Files ──────────────────────────────────────────────────────────────
+
+    def dirty(self):
+        return [db for db in {id(db): db for db in (
+            self.roster and self.roster.db, self.career and self.career.db) if db}.values() if db.dirty]
+
+    def open(self, path, discard=False):
         path = os.path.abspath(path)
-        roster = Roster(path)
         with self.lock:
+            if self.dirty() and not discard:
+                raise Unsaved("Save your changes first, or open the other roster without them.")
+            roster = Roster(path)
             self.roster = roster
+            self.career = Career(roster.db) if Career.has_stats(roster.db) else self._load_career(
+                self.settings.career())
             self.settings.add_recent(path)
 
-    def pick(self):
+    @staticmethod
+    def _load_career(path):
+        if not path:
+            return None
+        db = DbFile()
+        try:
+            db.load(path)
+        except (OSError, ValueError, IndexError, struct.error):
+            return None
+        return Career(db) if Career.has_stats(db) else None
+
+    def pick(self, discard=False):
+        if self.dirty() and not discard:
+            raise Unsaved("Save your changes first, or open the other roster without them.")
         recent = self.settings.recent()
-        start = self.roster.path if self.roster else recent[0] if recent else ""
-        path = self.picker(os.path.dirname(start) or str(Path.home()))
+        start = self.roster.db.path if self.roster else recent[0] if recent else ""
+        path = self.picker("open", os.path.dirname(start) or str(Path.home()))
         if path:
-            self.open(path)
+            self.open(path, discard)
         return bool(path)
 
+    def save(self, force=False):
+        with self.lock:
+            for db in self.dirty():
+                db.save(force=force)
+
+    def save_as(self):
+        with self.lock:
+            roster = self.open_roster()
+        path = self.picker("save", os.path.dirname(roster.db.path), os.path.basename(roster.db.path))
+        if path:
+            with self.lock:
+                roster.db.save(os.path.abspath(path), force=True)
+                self.save()
+                self.settings.add_recent(roster.db.path)
+        return bool(path)
+
+    def use_career_file(self, path=None):
+        with self.lock:
+            roster = self.open_roster()
+        if path is None:
+            path = self.picker("career", os.path.dirname(self.career_suggestion() or roster.db.path))
+            if not path:
+                return False
+        with self.lock:
+            if self.career and self.career.db.dirty:
+                raise EditError("Save your changes first, then switch to another file.")
+            career = self._load_career(os.path.abspath(path))
+            if career is None:
+                raise EditError(f"{os.path.basename(path)} has no career stats in it. "
+                                "Choose the game's nhlng.db.")
+            self.career = career
+            self.settings.set_career(career.db.path)
+        return True
+
+    def career_suggestion(self):
+        """An nhlng.db close to the roster."""
+        if not self.roster:
+            return None
+        folder = Path(self.roster.db.path).parent
+        for place in (folder, folder / "DB to NHLNG", folder.parent, folder.parent / "DB to NHLNG"):
+            if (place / "nhlng.db").is_file():
+                return str(place / "nhlng.db")
+        return None
+
+    def open_roster(self):
+        if not self.roster:
+            raise EditError("No roster is open.")
+        return self.roster
+
     def state(self):
-        def describe(path):
-            return {"path": path, "name": os.path.basename(path),
-                    "folder": os.path.basename(os.path.dirname(path))}
-        roster = self.roster
         return {
-            "file": describe(roster.path) if roster else None,
-            "recent": [describe(p) for p in self.settings.recent()],
+            "file": _describe(self.roster.db.path) if self.roster else None,
+            "recent": [_describe(p) for p in self.settings.recent()],
+            "unsaved": [os.path.basename(db.path) for db in self.dirty()],
         }
+
+    # ── Career stats ───────────────────────────────────────────────────────
+
+    def career_of(self, pid):
+        roster = self.open_roster()
+        goalie, name = roster.is_goalie(pid), roster.full_name(pid)
+        if not self.career:
+            suggestion = self.career_suggestion()
+            return {"file": None, "suggestion": suggestion and _describe(suggestion)}
+        own = self.career.db is roster.db
+        there = name if own else self.career.name_of(pid)
+        return {
+            "file": _describe(self.career.db.path),
+            "own": own,
+            # The same ID can be someone else if the two files don't belong together.
+            "otherName": there if there.casefold() != name.casefold() else None,
+            "columns": self.career.columns(goalie),
+            "rows": self.career.rows(pid, goalie),
+        }
+
+    def set_career(self, pid, changes):
+        roster = self.open_roster()
+        roster.find(pid)
+        if not self.career:
+            raise EditError("Choose the nhlng.db to keep career stats in first.")
+        self.career.set_rows(pid, roster.is_goalie(pid), changes)
+        return self.career_of(pid)
+
+    def suggest(self, pid, query):
+        roster = self.open_roster()
+        bio = roster.player(pid)["values"]
+        return self.library.suggest(bio["first"], bio["last"], bio["born"], roster.is_goalie(pid), query)
+
+    def fhm_stats(self, pid, number):
+        """A career from the exports, trimmed to what this file can hold."""
+        goalie = self.open_roster().is_goalie(pid)
+        stats = self.library.stats(number)
+        if stats is None or not self.career:
+            raise EditError("Those stats aren't ready yet.")
+        answer = {"notes": []}
+        for phase in PHASES:
+            answer[phase], notes = self.career.fit(stats[phase], goalie, phase)
+            answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
+        return answer
 
 
 def make_server(editor, port=0):
@@ -81,12 +213,15 @@ def make_server(editor, port=0):
         def log_message(self, *args):
             pass
 
-        def _send(self, status, body, content_type):
+        def _send(self, status, body, content_type, cache="no-store", headers=()):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
+            for name, value in headers:
+                self.send_header(name, value)
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                              "frame-ancestors 'none'")
@@ -116,7 +251,8 @@ def make_server(editor, port=0):
         def do_GET(self):
             if not self._allowed():
                 return
-            path = self.path.split("?")[0]
+            url = urlsplit(self.path)
+            path = url.path
             if path == "/":
                 page = (WEB / "index.html").read_text(encoding="utf-8")
                 page = page.replace("{{TOKEN}}", token).replace("{{APP}}", html.escape(APP_NAME))
@@ -124,48 +260,111 @@ def make_server(editor, port=0):
             elif path in STATIC:
                 name, content_type = STATIC[path]
                 self._send(200, (WEB / name).read_bytes(), content_type)
-            elif path == "/api/state":
-                self._json(editor.state())
-            elif path == "/api/index":
-                roster = editor.roster
-                if roster:
-                    self._json(roster.index())
-                else:
-                    self._error(409, "No roster is open.")
-            elif path.startswith("/api/ratings/"):
-                self._ratings(path.rsplit("/", 1)[1])
+            elif path.startswith("/picture/"):
+                self._picture(path.split("/")[2:])
+            elif path.startswith("/api/texture/"):
+                self._texture(path.split("/")[3:])
+            elif path.startswith("/api/"):
+                query = {key: values[0] for key, values in parse_qs(url.query).items()}
+                self._answer(lambda: self._get(unquote(path).split("/")[2:], query))
             else:
                 self._error(404, "Not found.")
 
-        def _ratings(self, player_id):
-            roster = editor.roster
-            groups = roster.ratings(int(player_id)) if roster and player_id.isdecimal() else None
-            if groups is None:
-                self._error(404, "That player isn't in this roster.")
+        def _picture(self, parts):
+            png = gear.picture(*parts) if len(parts) == 2 else None
+            if png:
+                self._send(200, png, "image/png", cache="max-age=3600")
             else:
-                self._json(groups)
+                self._error(404, "No picture.")
+
+        def _texture(self, parts):
+            found = gear.texture(*parts) if len(parts) == 2 else None
+            if found:
+                name, width, height, pixels = found
+                self._send(200, pixels, "application/octet-stream",
+                           headers=[("X-Texture", f"{name} {width} {height}")])
+            else:
+                self._error(404, "No preview for this one.")
+
+        def _get(self, parts, query):
+            match parts:
+                case ["state"]:
+                    return editor.state()
+                case ["index"]:
+                    return editor.open_roster().index()
+                case ["schema"]:
+                    return editor.open_roster().schema()
+                case ["player", number]:
+                    return editor.open_roster().player(int(number))
+                case ["career", number]:
+                    return editor.career_of(int(number))
+                case ["fhm"]:
+                    editor.library.start()
+                    return editor.library.status()
+                case ["fhm", "suggest", number]:
+                    return editor.suggest(int(number), query.get("q", ""))
+                case ["fhm", "stats", person, number]:
+                    return editor.fhm_stats(int(number), int(person))
+            raise LookupError
+
+        def _post(self, parts, body):
+            match parts:
+                case ["pick"]:
+                    return {"opened": editor.pick(bool(body.get("discard"))), **editor.state()}
+                case ["open"]:
+                    editor.open(body["path"], bool(body.get("discard")))
+                    return {"opened": True, **editor.state()}
+                case ["save"]:
+                    editor.save(bool(body.get("force")))
+                    return editor.state()
+                case ["save-as"]:
+                    return {"saved": editor.save_as(), **editor.state()}
+                case ["career-file"]:
+                    return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
+            with editor.lock:
+                match parts:
+                    case ["player", number]:
+                        answer = editor.open_roster().edit(int(number), body["changes"])
+                    case ["copy"]:
+                        answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
+                    case ["career", number]:
+                        answer = editor.set_career(int(number), body)
+                    case _:
+                        raise LookupError
+                return {**answer, "unsaved": editor.state()["unsaved"]}
+
+        def _answer(self, work):
+            try:
+                self._json(work())
+            except LookupError as ex:
+                self._error(404 if type(ex) is LookupError else 400,
+                            "Not found." if type(ex) is LookupError else "Bad request.")
+            except (RosterError, EditError) as ex:
+                self._error(422, str(ex))
+            except (Unsaved, ChangedOnDisk) as ex:
+                self._json({"error": str(ex), "confirm": True}, 409)
+            except SaveError as ex:
+                self._error(500, str(ex))
+            except PickerUnavailable as ex:
+                self._error(501, str(ex))
+            except (ValueError, TypeError, AttributeError):
+                self._error(400, "Bad request.")
 
         def do_POST(self):
             if not self._allowed():
                 return
-            try:
-                if self.path == "/api/pick":
-                    opened = editor.pick()
-                    self._json({**editor.state(), "opened": opened})
-                elif self.path == "/api/open":
-                    length = int(self.headers.get("Content-Length") or 0)
-                    if not 0 < length <= MAX_BODY:
-                        raise ValueError
-                    editor.open(json.loads(self.rfile.read(length))["path"])
-                    self._json({**editor.state(), "opened": True})
-                else:
-                    self._error(404, "Not found.")
-            except RosterError as ex:
-                self._error(422, str(ex))
-            except PickerUnavailable as ex:
-                self._error(501, str(ex))
-            except (ValueError, KeyError, TypeError):
-                self._error(400, "Bad request.")
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= MAX_BODY:
+                self.close_connection = True
+                return self._error(400, "Bad request.")
+            raw = self.rfile.read(length)
+
+            def work():
+                body = json.loads(raw)
+                if not isinstance(body, dict):
+                    raise ValueError
+                return self._post(self.path.split("/")[2:] if self.path.startswith("/api/") else [], body)
+            self._answer(work)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True

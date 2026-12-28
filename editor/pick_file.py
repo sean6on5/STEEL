@@ -1,4 +1,4 @@
-"""Shows the system's Open dialog and prints the chosen path.
+"""Shows the system's Open or Save dialog and prints the chosen path.
 
 Runs as its own process because Tk has to own a program's main thread.
 """
@@ -12,12 +12,16 @@ def main():
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
-    path = filedialog.askopenfilename(
-        parent=root,
-        title="Open roster",
-        initialdir=sys.argv[1] if len(sys.argv) > 1 else None,
-        filetypes=[("Roster DB files", "*.db *.DB"), ("All files", "*.*")],
-    )
+    mode, start, name = (sys.argv[1:] + ["", "", ""])[:3]
+    options = {"parent": root, "initialdir": start or None,
+               "filetypes": [("DB files", "*.db *.DB"), ("All files", "*.*")]}
+    if mode == "save":
+        path = filedialog.asksaveasfilename(title="Save roster as", initialfile=name,
+                                            defaultextension=".db", **options)
+    elif mode == "career":
+        path = filedialog.askopenfilename(title="Choose nhlng.db", **options)
+    else:
+        path = filedialog.askopenfilename(title="Open roster", **options)
     root.destroy()
     sys.stdout.buffer.write((path or "").encode("utf-8"))
 

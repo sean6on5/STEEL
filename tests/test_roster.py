@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from editor.overall import estimate
 from editor.roster import Roster, RosterError
 from tests.make_roster import write_roster
 
@@ -44,20 +45,24 @@ class RosterTest(unittest.TestCase):
         self.assertEqual(rows, [(0, 99, "C"), (1, 9, "A")])
 
     def test_teams_and_leagues(self):
-        oilers, karpat, ska = self.roster.teams
+        oilers, karpat, *_ = self.roster.teams
         self.assertEqual((oilers["league"], oilers["arena"], oilers["colors"][0]), ("0", 7, "#ff6603"))
         self.assertIsNone(karpat["arena"])  # points at an arena that isn't there
         self.assertEqual(karpat["name"], "Oulun Kärpät")
         self.assertEqual([lg["name"] for lg in self.roster.leagues],
-                         ["NHL", "Finland (Liiga)", "Added league 22"])
+                         ["NHL", "QMJHL", "Finland (Liiga)", "Added league 22"])
 
     def test_ratings_use_the_right_layout(self):
-        def flat(pid):
-            return {r["name"]: r["value"] for g in self.roster.ratings(pid) for r in g["ratings"]}
-        self.assertEqual(flat(100)["Passing"], 98)
-        self.assertEqual(flat(300)["Glove high"], 76)
-        self.assertEqual(self.roster.ratings(400), [])
-        self.assertIsNone(self.roster.ratings(12345))
+        self.assertEqual(self.roster.player(100)["values"]["rating:dURo"], 98)
+        self.assertEqual(self.roster.player(300)["values"]["rating:qrTD"], 76)
+        self.assertNotIn("rating:dLlV", self.roster.player(300)["values"])
+        self.assertNotIn("rating:dURo", self.roster.player(400)["values"])
+
+    def test_overall_comes_from_the_ratings(self):
+        self.assertEqual(self.players[200]["overall"], 1)
+        self.assertEqual(estimate(lambda code: 80, 0), estimate(lambda code: 80, 2))
+        self.assertGreater(estimate(lambda code: 90, 4), estimate(lambda code: 80, 4))
+        self.assertIsNone(estimate(lambda code: None, 3))
 
     def test_bad_files_are_explained(self):
         folder = Path(self.folder.name)
