@@ -205,6 +205,51 @@ function pickHead(value) {
   });
 }
 
+const audioName = (a) => a.first ? `${a.first} ${a.last}` : `${a.last} (last name only)`;
+
+/** Pick what the announcer calls a player. Resolves to a number, 0 for nothing, or null if closed. */
+function pickAudio(p, value) {
+  const why = ["Same name", "Same last name", "Another player's", ""];
+  const [name, last] = [fold(nameOf(p)), fold(p.last)];
+  const rows = schema.audio.map((a, i) => {
+    const same = fold(a.last) === last;
+    const rank = !same ? 3 : !a.first ? 1 : fold(`${a.first} ${a.last}`) === name ? 0 : 2;
+    return { key: String(i), item: a, rank, text: `${fold(`${a.first} ${a.last}`)} ${a.value}` };
+  }).sort((a, b) => a.rank - b.rank || collator.compare(a.item.last, b.item.last) || collator.compare(a.item.first, b.item.first));
+  const use = el("button", { type: "button" });
+  const list = new List([
+    { label: "Match", width: "140px", value: (r) => r.rank, text: (r) => why[r.rank] },
+    { label: "Name", value: (r) => `${r.item.last} ${r.item.first}`, text: (r) => r.item.first ? `${r.item.last}, ${r.item.first}` : r.item.last },
+    { label: "Says", width: "130px", value: (r) => r.item.first ? "Player's own" : "Last name only" },
+    { label: "ID", width: "72px", right: true, value: (r) => r.item.value },
+  ], { label: "Name audio", onSelect: () => { use.disabled = false; }, onOpen: () => use.click() });
+  const search = el("input", { type: "search", placeholder: "Search by name or number", "aria-label": "Search name audio", oninput: () => filter(),
+    onkeydown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); list.scroller.focus(); } } });
+  const filter = () => {
+    const text = search.value.trim();
+    const words = fold(text).split(/\s+/).filter(Boolean);
+    const found = rows.filter((r) => words.every((w) => r.text.includes(w)));
+    // A number that isn't in the lists can still be used.
+    const typed = /^\d+$/.test(text) && Number(text) > 0 && Number(text) <= about(sheet, "audio").max ? Number(text) : null;
+    if (typed !== null && !found.some((r) => r.item.value === typed)) {
+      found.unshift({ key: "typed", rank: -1, item: { value: typed, last: `Number ${typed} (not in the lists)`, first: "" } });
+    }
+    list.scroller.scrollTop = 0;
+    list.setRows(found);
+    // Start on the one in use, or else on the best match. A search starts on its first result.
+    const start = (!text && list.rows.find((r) => r.item.value === value))
+      || (text || list.rows[0]?.rank < 2 ? list.rows[0] : null);
+    list.selected = start?.key ?? null;
+    use.disabled = !start;
+    list.reveal();
+  };
+  filter();
+  return dialog(`Name audio for ${nameOf(p)}`, [search, el("div", { class: "pick" }, list.node)], [
+    { label: "Use this one", main: true, node: use, give: () => list.rows.find((r) => r.key === list.selected)?.item.value },
+    { label: "No name audio", give: () => 0 },
+  ], { wide: true });
+}
+
 // ── Personal Data ──────────────────────────────────────────────────────────
 
 function personalData(p, row) {
@@ -232,6 +277,17 @@ function personalData(p, row) {
         el("span", {}, `${n}${owner ? ` (${owner.label})` : ""}`), el("span", { class: "arrow" }, "▾"));
     });
 
+    const audio = el("button", { type: "button", class: "chooser", title: "Choose the name audio", onclick: async () => {
+      const chosen = await pickAudio(p, valueOf(page, "audio"));
+      if (chosen !== null && chosen !== valueOf(page, "audio")) sendEdit(page, { audio: chosen });
+    } });
+    live(page, () => {
+      const n = valueOf(page, "audio");
+      const known = schema.audio.find((a) => a.value === n);
+      audio.replaceChildren(el("span", {}, !n ? "None" : known ? `${audioName(known)} (${n})` : `${n} (not in the lists)`),
+        el("span", { class: "arrow" }, "▾"));
+    });
+
     return [
       fieldsOf(page, [
         "first", ["Height", height],
@@ -245,7 +301,7 @@ function personalData(p, row) {
       box("Appearance", fieldsOf(page, [
         ["Head", head], ["Eye Color", el("span", { class: "eyes" }, control(page, "eyes"), eye)],
         "skin", ["Player Card", el("span", { class: "unit" }, control(page, "card"), control(page, "hasCard", { label: "Has a card" }))],
-        "audio",
+        ["Name Audio", schema.audio.length ? audio : control(page, "audio")],
       ])),
     ];
   });

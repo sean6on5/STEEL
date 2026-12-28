@@ -118,7 +118,7 @@ PERSONAL = {
     "head": Number(BIO, "pPaD", "Head", 0, 65535),
     "card": Number(BIO, "lOnr", "Player Card", 0, 65535),
     "hasCard": Flag(BIO, "SvcL", "Has Player Card"),
-    "audio": Number(BIO, "oazN", "Name Audio ID", 0, 65535),
+    "audio": Number(BIO, "oazN", "Name Audio", 0, 65535),
 }
 
 CAREER = {

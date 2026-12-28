@@ -96,7 +96,9 @@ dialog input:is([type="search"], [type="number"]) {
 .head { display: flex; align-items: center; gap: 8px; height: auto; padding: 4px 8px; border-radius: 0; text-align: left; }
 .head img, .head .blank { width: 70px; height: 54px; flex: none; }
 .head .blank { display: grid; place-items: center; color: var(--quiet); font-size: 12px; background: var(--window); }
-.head .arrow { margin-left: auto; }
+.chooser { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 6px; border-radius: 0; text-align: left; }
+.chooser span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrow { margin-left: auto; }
 
 .page > * + * { margin-top: 16px; }
 .row-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

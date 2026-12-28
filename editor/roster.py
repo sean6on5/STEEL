@@ -235,6 +235,7 @@ class Roster:
                             for name, items in groups[goalie]],
             } for goalie in (False, True)},
             "traits": gear.items("traits"),
+            "audio": gear.audio(),
             "lists": {**{name: gear.items(name) for name in (
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},

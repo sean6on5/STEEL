@@ -1,6 +1,8 @@
 """Item lists, pictures and textures from the folders that sit beside the editor.
 
 csv/            the lists STEEL uses, such as stick.csv
+audio.txt       names the announcer says in full, as "11799 - Aagaard, Mikkel"
+audiocustom.txt last names only, as "30004 - Abbott"
 createplayer/   pictures exported from the game, such as createplayer/head/head60000.png
 stick/, skate/  game textures, such as stick/texlib_61.rpsgl
 """
@@ -32,18 +34,39 @@ def _year(text):
         return None
 
 
+def _text(path):
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
+def audio(home=HOME):
+    """Recorded names: value, last and, where the first name is part of it, first."""
+    def read(name):
+        for line in _text(home / name).splitlines():
+            if m := re.fullmatch(r"\s*(\d+)\s*-\s*(.+?)\s*", line):
+                yield int(m.group(1)), m.group(2)
+    short = {}
+    for value, last in read("audiocustom.txt"):
+        short.setdefault(value, {"value": value, "last": last, "first": ""})
+    full = []
+    for value, name in read("audio.txt"):
+        # audio.txt also lists some of the last-name recordings, under a player who uses them.
+        if value not in short:
+            last, _, first = name.partition(",")
+            full.append({"value": value, "last": last.strip(), "first": first.strip()})
+    return full + list(short.values())
+
+
 def items(name, home=HOME):
     """Options from csv/<name>.csv: value, label and, where the list has them, brand and years."""
     found = {}
-    try:
-        raw = (home / "csv" / f"{name}.csv").read_bytes()
-    except OSError:
-        raw = b""
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("cp1252", errors="replace")
-    for row in csv.DictReader(text.splitlines()):
+    for row in csv.DictReader(_text(home / "csv" / f"{name}.csv").splitlines()):
         value = _year(row.get("ID"))
         if value is None:
             continue
