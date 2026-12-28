@@ -54,10 +54,16 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them.
+- Player cards, faces, eyes, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
+- Equipment your mod adds shows up in the lists by its number.
+- Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
+- New files are noticed when you open a roster or reload the window.
+
 **What it reads from this folder**
 - `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
 - `audio.txt` and `audiocustom.txt`: the names the announcer can say, for the Name Audio list.
-- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Real players' faces go in `createplayer/named player heads` as `head_1082.png`, with names in its `head.txt`. Goalie gear gets pictures the same way from `pads`, `blocker`, `trapper`, `goaliestick` and `mask` folders, if you add them.
+- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Real players' faces go in `createplayer/named player heads` as `head_1082.png`, with names in its `head.txt`. These are used when the game folders have no picture.
 - `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing players and careers. `fhm-players.db` holds what was read from them, ready to use, and works without the exports. It's made again by itself when you add or replace a season, as long as the other seasons are there too.
 
 **Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.

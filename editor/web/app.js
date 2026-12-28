@@ -425,10 +425,12 @@ const FOLDERS = { mod: "Your mod files", original: "Original game files" };
 /** Fields for the folders with the mod and the original game. `changed` runs when one of them did. */
 function gameFolders(changed = () => {}) {
   const node = el("div", { class: "folders" });
+  let wrong = null; // a folder that was refused
   const draw = () => node.replaceChildren(
     el("p", {}, "Player cards, faces, equipment and league names come from your mod, and from the original game where your mod has none. "
       + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders."),
     ...state.folders.map(({ kind, path, problem, found }) => {
+      if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
       const input = el("input", { type: "text", id: `folder-${kind}`, spellcheck: "false", placeholder: "No folder chosen",
         onchange: () => choose(kind, input.value) });
       input.value = path;
@@ -439,14 +441,13 @@ function gameFolders(changed = () => {}) {
         problem ? el("p", { class: "warn" }, problem) : found && el("p", { class: "quiet" }, foundText(found)));
     }));
   const choose = async (kind, path) => {
+    wrong = null;
     try {
       const answer = await api(`/api/folder/${kind}`, path === undefined ? {} : { path });
-      showProblem(null);
       state.folders = answer.folders;
       if (answer.chosen) await changed();
     } catch (error) {
-      showProblem(error);
-      if (path !== undefined) return node.querySelector(`#folder-${kind}`).select();
+      wrong = { kind, path, message: error.message };
     }
     draw();
   };
@@ -464,9 +465,7 @@ function foundText({ cards, faces, gear, names }) {
 /** The same folders while a roster is open. */
 async function changeFolders() {
   await queue;
-  let again = false;
-  await dialog("Game files", gameFolders(() => { again = true; }), [{ label: "Done", main: true, give: () => true }], { wide: true, only: true });
-  if (again) reloadLists().catch(showProblem);
+  await dialog("Game files", gameFolders(() => reloadLists()), [{ label: "Done", main: true, give: () => true }], { wide: true, only: true });
 }
 $("game-files").addEventListener("click", changeFolders);
 
