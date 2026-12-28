@@ -304,7 +304,9 @@ function personalData(p, row) {
         el("span", { class: "arrow" }, "▾"));
     });
 
+    const bring = async () => { await queue; importPlayer(p); };
     return [
+      el("div", { class: "row-buttons top" }, el("button", { type: "button", onclick: bring }, "Import player from FHM…")),
       fieldsOf(page, [
         "first", ["Height", height],
         "last", ["Weight", el("span", { class: "unit" }, control(page, "weight"), "lbs")],
