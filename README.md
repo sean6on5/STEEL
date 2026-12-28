@@ -64,4 +64,6 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Import player from FHM**, on the Personal Data tab, brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` skill by skill, with an FHM 15 as 85 and a 20 as 99. The middle and the size of a step above and below it can be changed at the top of that file. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
 
+**Career Stat Update Tool**, at the top of the window, does the career stats of whole leagues or teams at once. It finds each player in the FHM data by name, and by birthday when several share one. Anyone with no match, several, or a doubtful one is listed so you can choose the match yourself.
+
 **Overalls** are estimated from the ratings (`editor/overall.py`), because the game works them out itself and ignores the stored number.

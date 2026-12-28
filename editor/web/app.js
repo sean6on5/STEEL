@@ -398,10 +398,11 @@ function arenaData(a) {
 async function loadRoster() {
   const [index, lists] = state.file ? await Promise.all([api("/api/index"), api("/api/schema")]) : [];
   db = index ? prepare(index) : null;
+  handPicked = { picks: new Map(), done: new Map() };
   schema = lists;
   sheet = null;
   setUnsaved(state.unsaved);
-  $("save").hidden = $("save-as").hidden = !db;
+  $("save").hidden = $("save-as").hidden = $("career-tool").hidden = !db;
   views = {};
   $("file").textContent = state.file ? state.file.path : "";
   document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, fhm_import, gear
+from . import APP_NAME, career_tool, fhm_import, gear
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -24,6 +24,7 @@ from .roster import Roster, RosterError
 WEB = Path(__file__).parent / "web"
 STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -274,6 +275,29 @@ class Editor:
                 phase: self.career.fit(person["stats"][phase], goalie, phase)[0] for phase in PHASES})
         return pid
 
+    # ── Career Stat Update Tool ────────────────────────────────────────────
+
+    def career_file(self):
+        """The open nhlng.db, or one to suggest."""
+        self.open_roster()
+        suggestion = None if self.career else self.career_suggestion()
+        return {"file": self.career and _describe(self.career.db.path), "suggestion": suggestion and _describe(suggestion)}
+
+    def _ready_for_careers(self):
+        roster = self.open_roster()
+        if not self.career or self.library.status()["state"] != "ready":
+            raise EditError("Open the Career Stat Update Tool again.")
+        return roster, self.career, self.library
+
+    def career_matches(self):
+        with self.lock:
+            return career_tool.overview(*self._ready_for_careers())
+
+    def update_careers(self, picks):
+        files = self._ready_for_careers()
+        notes = career_tool.update(*files, picks)
+        return {"updated": len(picks), "notes": notes, "stored": career_tool.room(self.career)}
+
 
 def make_server(editor, port=0):
     """A server on 127.0.0.1. Port 0 picks a free one."""
@@ -368,6 +392,10 @@ def make_server(editor, port=0):
                     return editor.open_roster().player(int(number))
                 case ["career", number]:
                     return editor.career_of(int(number))
+                case ["career-tool"]:
+                    return editor.career_matches()
+                case ["career-tool", "file"]:
+                    return editor.career_file()
                 case ["fhm"]:
                     editor.library.start()
                     return editor.library.status()
@@ -405,6 +433,8 @@ def make_server(editor, port=0):
                         answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
                     case ["career", number]:
                         answer = editor.set_career(int(number), body)
+                    case ["career-tool"]:
+                        answer = editor.update_careers(body["picks"])
                     case ["fhm", "import"]:
                         answer = {"player": editor.import_person(body["person"], body.get("year"), body["parts"],
                                                               body.get("over"), bool(body.get("sameAge")))}
