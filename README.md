@@ -52,4 +52,3 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
-- The fonts (Archivo and Big Shoulders Display) are under the SIL Open Font License, included in `editor/web/fonts`.

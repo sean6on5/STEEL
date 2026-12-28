@@ -3,8 +3,8 @@
 const token = document.querySelector('meta[name="editor-token"]').content;
 const APP_NAME = document.title;
 const $ = (id) => document.getElementById(id);
-const POSITIONS = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defense", G: "Goalie" };
-const PAGE = 150; // table rows added at a time
+const POSITIONS = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defenseman", G: "Goalie" };
+const ROW = 24; // row height in pixels, the same as --row in style.css
 
 let state = { file: null, recent: [] };
 let db = null;
@@ -20,7 +20,7 @@ function el(tag, props, ...children) {
     else if (key === "style") Object.assign(node.style, value);
     else node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return node;
 }
 
@@ -31,7 +31,7 @@ async function api(path, body) {
   try {
     response = await fetch(path, options);
   } catch {
-    throw new Error("The editor has stopped. Start it again, then reload this page.");
+    throw new Error("The editor has stopped. Start it again.");
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
@@ -44,15 +44,12 @@ function showProblem(error) {
 }
 
 const number = (n) => n.toLocaleString("en-US");
-const count = (n, one, many = one + "s") => `${number(n)} ${n === 1 ? one : many}`;
 /** Lowercase without accents, so "Karpat" finds "Kärpät". */
 const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const byText = (a, b) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true });
-const feet = (inches) => `${Math.floor(inches / 12)}′${inches % 12}″`;
-const birthday = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US",
-  { year: "numeric", month: "long", day: "numeric" });
+const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+const birthday = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${y}`; };
 
-function group(items, key) {
+function groupBy(items, key) {
   const groups = new Map();
   for (const item of items) {
     const k = key(item);
@@ -69,513 +66,399 @@ function prepare(raw) {
   const data = {
     ...raw,
     player: byId(raw.players), team: byId(raw.teams), arena: byId(raw.arenas), league: byId(raw.leagues),
-    roster: group(raw.memberships, (m) => m.team),
-    playerTeams: group(raw.memberships, (m) => m.player),
-    arenaTeams: group(raw.teams.filter((t) => t.arena !== null), (t) => t.arena),
+    roster: groupBy(raw.memberships, (m) => m.team),
+    arenaTeams: groupBy(raw.teams, (t) => t.arena),
   };
-  for (const p of data.players) {
-    p.name = `${p.first} ${p.last}`.trim();
-    p.key = fold(p.name);
-    p.lastKey = fold(p.last);
-  }
+  for (const p of data.players) p.key = fold(`${p.first} ${p.last}`);
   for (const t of data.teams) t.key = fold(`${t.name} ${t.abbr}`);
   for (const a of data.arenas) a.key = fold(`${a.name} ${a.city}`);
+
+  // Like NHLView, the player list has a row for each team a player is on.
+  const teamsOf = groupBy(raw.memberships.filter((m) => data.team.has(m.team)), (m) => m.player);
+  data.playerRows = data.players.flatMap((p) => {
+    const jerseys = new Map((teamsOf.get(p.id) || []).map((m) => [m.team, m.jersey]));
+    if (!jerseys.size) return [{ key: `${p.id}/`, item: p, team: null, jersey: p.jersey }];
+    return [...jerseys].sort(([a], [b]) => (b === p.team) - (a === p.team)) // own club first
+      .map(([team, jersey]) => ({ key: `${p.id}/${team}`, item: p, team: data.team.get(team), jersey }));
+  });
+  data.teamRows = data.teams.map((t) => ({ key: String(t.id), item: t }));
+  data.arenaRows = data.arenas.map((a) => ({ key: String(a.id), item: a }));
   return data;
 }
 
-const teamName = (p) => p.team !== null ? db.team.get(p.team).name : p.freeAgent ? "Free agent" : "No team";
-const homeTeams = (arena) => db.arenaTeams.get(arena.id) || [];
-const rosterOf = (team) => db.roster.get(team.id) || [];
+const noTeam = (player) => player.freeAgent ? "Free agent" : "None";
+
+// ── List ───────────────────────────────────────────────────────────────────
+
+/** A sortable list. Only the rows in view are in the page, so thousands stay fast. */
+class List {
+  /** columns: { label, width, right, value(row) for sorting, text(row) if shown differently } */
+  constructor(columns, { label, sort = 0, onSelect, onOpen }) {
+    Object.assign(this, { columns, sort, onSelect, onOpen, descending: false, rows: [], selected: null });
+    this.headers = columns.map((c, i) => el("th", { scope: "col", class: c.right ? "right" : null, style: { width: c.width || "auto" } },
+      el("button", { type: "button", tabindex: "-1", onclick: () => this.sortBy(i) }, c.label)));
+    this.body = el("tbody");
+    this.scroller = el("div", { class: "scroll", tabindex: "0", onscroll: () => this.draw(), onkeydown: (e) => this.key(e) },
+      el("table", { role: "grid", "aria-label": label }, el("thead", {}, el("tr", {}, this.headers)), this.body));
+    this.none = el("p", { class: "none", hidden: true }, "Nothing matches.");
+    this.node = el("div", { class: "list" }, this.none, this.scroller);
+    new ResizeObserver(() => this.draw()).observe(this.scroller);
+  }
+
+  setRows(rows) {
+    this.rows = [...rows];
+    this.none.hidden = rows.length > 0;
+    this.order();
+  }
+
+  sortBy(column) {
+    this.descending = column === this.sort && !this.descending;
+    this.sort = column;
+    this.order();
+    this.reveal();
+  }
+
+  order() {
+    const { value } = this.columns[this.sort];
+    const blank = (v) => v === null || v === undefined || v === "";
+    this.rows.sort((a, b) => {
+      const [x, y] = [value(a), value(b)];
+      if (blank(x) || blank(y)) return blank(x) - blank(y); // blanks stay last either way
+      const order = typeof x === "number" ? x - y : collator.compare(x, y);
+      return this.descending ? -order : order;
+    });
+    this.headers.forEach((th, i) => {
+      if (i === this.sort) th.setAttribute("aria-sort", this.descending ? "descending" : "ascending");
+      else th.removeAttribute("aria-sort");
+    });
+    this.draw();
+  }
+
+  draw() {
+    const first = Math.max(0, Math.floor(this.scroller.scrollTop / ROW) - 10);
+    const last = Math.min(this.rows.length, first + Math.ceil(this.scroller.clientHeight / ROW) + 20);
+    const gap = (rows) => el("tr", { "aria-hidden": "true" },
+      el("td", { colspan: this.columns.length, style: { height: `${rows * ROW}px`, padding: "0" } }));
+    this.body.replaceChildren(
+      ...(first ? [gap(first)] : []),
+      ...this.rows.slice(first, last).map((row) => el("tr", {
+        class: "row", "aria-selected": String(row.key === this.selected),
+        onclick: () => this.select(row), ondblclick: () => this.onOpen?.(row),
+      }, this.columns.map((c) => {
+        const text = String((c.text || c.value)(row) ?? "");
+        return el("td", { class: c.right ? "right" : null, title: text }, text);
+      }))),
+      ...(last < this.rows.length ? [gap(this.rows.length - last)] : []));
+  }
+
+  select(row) {
+    this.selected = row.key;
+    this.reveal();
+    this.onSelect?.(row);
+  }
+
+  /** Scrolls just enough to show the selected row. */
+  reveal() {
+    const index = this.rows.findIndex((row) => row.key === this.selected);
+    if (index >= 0) {
+      const top = index * ROW;
+      const room = this.scroller.clientHeight - this.scroller.querySelector("thead").offsetHeight - ROW;
+      this.draw(); // sets the full height first, so there is somewhere to scroll to
+      if (top < this.scroller.scrollTop) this.scroller.scrollTop = top;
+      else if (top > this.scroller.scrollTop + room) this.scroller.scrollTop = top - room;
+    }
+    this.draw();
+  }
+
+  key(event) {
+    const page = Math.max(1, Math.floor(this.scroller.clientHeight / ROW) - 2);
+    const steps = { ArrowUp: -1, ArrowDown: 1, PageUp: -page, PageDown: page, Home: -Infinity, End: Infinity };
+    const index = this.rows.findIndex((row) => row.key === this.selected);
+    if (event.key in steps && this.rows.length) {
+      event.preventDefault();
+      this.select(this.rows[Math.min(this.rows.length - 1, Math.max(0, index + steps[event.key]))]);
+    } else if (event.key === "Enter" && index >= 0 && event.target === this.scroller) {
+      this.onOpen?.(this.rows[index]);
+    }
+  }
+}
+
+// ── Sections ───────────────────────────────────────────────────────────────
+
+const id = { label: "ID", width: "64px", right: true, value: (r) => r.item.id };
+const leagueFilter = () => ({ name: "league", all: "All leagues", options: db.leagues.map((l) => [l.id, l.name]) });
+
+const SECTIONS = {
+  players: {
+    label: "Players", one: "player", rows: () => db.playerRows, total: () => db.players.length, sort: 3,
+    columns: [
+      { label: "First Name", value: (r) => r.item.first },
+      { label: "Last Name", value: (r) => r.item.last },
+      { label: "Pos", width: "52px", value: (r) => r.item.pos },
+      id,
+      { label: "Team", width: "72px", value: (r) => r.team?.abbr },
+    ],
+    filters: () => [
+      { name: "pos", all: "All positions", options: Object.entries(POSITIONS) },
+      leagueFilter(),
+    ],
+    matches: (r, v) => (!v.pos || r.item.pos === v.pos) && (!v.league || r.team?.league === v.league),
+    tabs: { "Personal Data": personalData, Attributes: attributes },
+  },
+  teams: {
+    label: "Teams", one: "team", rows: () => db.teamRows, total: () => db.teams.length, sort: 2,
+    columns: [
+      { label: "Team", value: (r) => r.item.name },
+      { label: "Abbr", width: "72px", value: (r) => r.item.abbr },
+      id,
+    ],
+    filters: () => [leagueFilter()],
+    matches: (r, v) => !v.league || r.item.league === v.league,
+    tabs: { "Team Data": teamData, Roster: teamRoster },
+  },
+  arenas: {
+    label: "Arenas", one: "arena", rows: () => db.arenaRows, total: () => db.arenas.length, sort: 2,
+    columns: [
+      { label: "Arena", value: (r) => r.item.name },
+      { label: "City", value: (r) => r.item.city },
+      id,
+    ],
+    filters: () => [],
+    matches: () => true,
+    tabs: { "Arena Data": arenaData },
+  },
+};
+
+let current = "players";
+/** Per section: its list, filter values, open tab and selected row. Kept while you switch. */
+let views = {};
+
+function makeView(name) {
+  const section = SECTIONS[name];
+  const view = { values: {}, tab: Object.keys(section.tabs)[0], row: null };
+  view.list = new List(section.columns, {
+    label: section.label, sort: section.sort,
+    onSelect: (row) => { view.row = row; showDetail(); },
+  });
+  const search = el("input", {
+    type: "search", placeholder: "Search", "aria-label": `Search ${section.label.toLowerCase()}`,
+    oninput: (e) => { view.values.q = e.target.value; applyFilters(name); },
+    onkeydown: (e) => {
+      if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); view.list.scroller.focus(); }
+    },
+  });
+  view.controls = [search, ...section.filters().map((f) => el("select", {
+    "aria-label": f.all, onchange: (e) => { view.values[f.name] = e.target.value; applyFilters(name); },
+  }, el("option", { value: "" }, f.all), f.options.map(([value, label]) => el("option", { value }, label))))];
+  return view;
+}
+
+function applyFilters(name) {
+  const section = SECTIONS[name];
+  const view = views[name];
+  const words = fold(view.values.q || "").split(/\s+/).filter(Boolean);
+  const rows = section.rows().filter((r) => words.every((w) => r.item.key.includes(w)) && section.matches(r, view.values));
+  view.list.scroller.scrollTop = 0;
+  view.list.setRows(rows);
+  view.shown = new Set(rows.map((r) => r.item)).size;
+  // Keep the selection if it's still listed, or else move to the first match.
+  if (!rows.some((r) => r.key === view.row?.key)) {
+    view.row = view.list.rows[0] || null;
+    view.list.selected = view.row?.key ?? null;
+  }
+  view.list.reveal();
+  if (name === current) { showDetail(); showStatus(); }
+}
+
+function showStatus() {
+  const section = SECTIONS[current];
+  const total = `${number(section.total())} ${section.one}s`;
+  $("status").textContent = views[current].shown === section.total() ? total : `${number(views[current].shown)} of ${total}`;
+}
+
+function tabBar(node, names, selected, choose) {
+  node.replaceChildren(...names.map(([key, label]) => el("button", {
+    type: "button", role: "tab", "aria-selected": String(key === selected), tabindex: key === selected ? "0" : "-1",
+    onclick: () => choose(key),
+  }, label)));
+  node.onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    const index = names.findIndex(([key]) => key === selected);
+    choose(names[(index + step + names.length) % names.length][0]);
+    // Choosing redraws the tabs, so look the bar up again.
+    (node.id ? $(node.id) : $("detail").querySelector(".tabs")).querySelector('[aria-selected="true"]').focus();
+  };
+}
+
+function showSection(name) {
+  current = name;
+  tabBar($("sections"), Object.entries(SECTIONS).map(([key, s]) => [key, s.label]), name, showSection);
+  if (!views[name]) {
+    views[name] = makeView(name);
+    $("filters").replaceChildren(...views[name].controls);
+    $("list").replaceChildren(views[name].list.node);
+    applyFilters(name);
+  } else {
+    $("filters").replaceChildren(...views[name].controls);
+    $("list").replaceChildren(views[name].list.node);
+    views[name].list.reveal();
+    showDetail();
+    showStatus();
+  }
+}
+
+function showDetail() {
+  const view = views[current];
+  const { tabs } = SECTIONS[current];
+  if (!view.row) return $("detail").replaceChildren(el("div", { class: "page" }));
+  const bar = el("div", { class: "tabs", role: "tablist", "aria-label": "Details" });
+  tabBar(bar, Object.keys(tabs).map((label) => [label, label]), view.tab, (label) => { view.tab = label; showDetail(); });
+  $("detail").replaceChildren(bar, tabs[view.tab](view.row.item, view.row));
+}
+
+/** Opens a player, team or arena in its own section, clearing filters that would hide it. */
+function goTo(name, item) {
+  showSection(name);
+  const view = views[name];
+  const find = () => view.list.rows.find((r) => r.item === item);
+  if (!find()) {
+    view.values = {};
+    view.controls.forEach((control) => { control.value = ""; });
+    applyFilters(name);
+  }
+  view.list.select(find());
+}
+
+// ── Detail tabs ────────────────────────────────────────────────────────────
+
+const form = (pairs) => el("dl", { class: "form" }, pairs.map(([label, value]) =>
+  [el("dt", {}, label), el("dd", {}, value === null || value === undefined ? "" : value)]));
+const page = (...children) => el("div", { class: "page" }, children);
+const linkTo = (section, item) => el("button", { type: "button", class: "link", onclick: () => goTo(section, item) }, item.name);
+const swatch = (color) => [el("span", { class: "swatch", style: { backgroundColor: color } }), color];
+
+function personalData(p, row) {
+  return page(form([
+    ["First Name", p.first],
+    ["Height", `${Math.floor(p.height / 12)}' ${p.height % 12}"`],
+    ["Last Name", p.last],
+    ["Weight", p.weight && `${p.weight} lbs`],
+    ["Position", POSITIONS[p.pos] || p.pos],
+    ["Birth Date", p.born && birthday(p.born)],
+    [p.pos === "G" ? "Catches" : "Shoots", p.hand === "R" ? "Right" : "Left"],
+    ["Birth City", p.birthplace],
+    ["Jersey", String(row.jersey)],
+    ["Nationality", p.nation],
+    ["Player ID", String(p.id)],
+    ["Team", row.team ? linkTo("teams", row.team) : noTeam(p)],
+  ]));
+}
+
+function attributes(p) {
+  const groups = el("div", { class: "groups" });
+  const overall = p.overall !== null && el("p", { class: "overall" }, "Overall", el("b", {}, String(p.overall)));
+  api(`/api/ratings/${p.id}`).then((found) => {
+    if (!found.length) return groups.append("This player has no ratings in the roster.");
+    groups.append(...found.map((g) =>
+      el("fieldset", {}, el("legend", {}, g.name),
+        g.ratings.map((r) => el("div", {}, el("span", {}, r.name), el("span", {}, String(r.value)))))));
+  }).catch(showProblem);
+  return page(overall, groups);
+}
+
+function teamData(t) {
+  const arena = db.arena.get(t.arena);
+  return page(form([
+    ["Team Name", t.name],
+    ["League", db.league.get(t.league).name],
+    ["City", t.city],
+    ["Arena", arena ? linkTo("arenas", arena) : "None"],
+    ["Abbreviation", t.abbr],
+    ["Color 1", swatch(t.colors[0])],
+    ["Team ID", String(t.id)],
+    ["Color 2", swatch(t.colors[1])],
+  ]));
+}
+
+function teamRoster(t) {
+  const list = new List([
+    { label: "#", width: "48px", right: true, value: (r) => r.jersey },
+    { label: "First Name", value: (r) => r.item.first },
+    { label: "Last Name", value: (r) => r.item.last },
+    { label: "Pos", width: "52px", value: (r) => Object.keys(POSITIONS).indexOf(r.item.pos), text: (r) => r.item.pos },
+    { label: "C/A", width: "52px", value: (r) => r.captaincy },
+    { label: "Overall", width: "76px", right: true, value: (r) => r.item.overall },
+  ], {
+    label: `${t.name} roster`, sort: 3,
+    onOpen: (r) => goTo("players", r.item),
+  });
+  const rows = (db.roster.get(t.id) || []).filter((m) => db.player.has(m.player))
+    .map((m) => ({ ...m, key: String(m.player), item: db.player.get(m.player) }));
+  list.none.textContent = "Nobody is on this team.";
+  list.setRows(rows);
+  return el("div", { class: "page table" }, list.node);
+}
+
+function arenaData(a) {
+  const teams = db.arenaTeams.get(a.id) || [];
+  return page(form([
+    ["Arena Name", a.name],
+    ["Capacity", number(a.capacity)],
+    ["City", a.city],
+    ["Attendance", `${a.attendance}%`],
+    ["Arena ID", String(a.id)],
+    ["Home Teams", teams.length ? teams.map((t) => el("div", {}, linkTo("teams", t))) : "None"],
+  ]));
+}
+
+// ── Opening a roster ───────────────────────────────────────────────────────
 
 async function loadRoster() {
   db = state.file ? prepare(await api("/api/index")) : null;
-  $("search").hidden = !db;
-  $("open").hidden = !db; // the home page has its own button when nothing is open
-  if (db) {
-    $("open").textContent = state.file.name;
-    $("open").title = `${state.file.path}\nClick to open another roster`;
-  }
+  views = {};
+  $("file").textContent = state.file ? state.file.path : "";
+  document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
+  $("start").hidden = Boolean(db);
+  $("editor").hidden = !db;
+  if (db) return showSection("players");
+  $("start").replaceChildren(...(state.recent.length ? [
+    el("h1", {}, "Recent rosters"),
+    el("ul", {}, state.recent.map((r) => el("li", {},
+      el("button", { type: "button", class: "link", title: r.path, onclick: () => openRoster(r.path) }, r.name),
+      el("span", {}, r.folder)))),
+  ] : ["Open a roster .db file to start."]));
 }
 
+let opening = false;
+
 async function openRoster(path) {
+  if (opening) return;
+  opening = true;
+  $("open").disabled = true;
   showProblem(null);
-  const buttons = document.querySelectorAll("button");
-  buttons.forEach((b) => { b.disabled = true; });
   try {
     const result = path ? await api("/api/open", { path }) : await api("/api/pick", {});
     state = result;
-    if (result.opened) {
-      await loadRoster();
-      if (location.hash === "#/" || !location.hash) render();
-      else location.hash = "#/";
-    }
+    if (result.opened) await loadRoster();
   } catch (error) {
     showProblem(error);
   } finally {
-    buttons.forEach((b) => { b.disabled = false; });
+    opening = false;
+    $("open").disabled = false;
   }
 }
-
-// ── Recently viewed, kept per roster file ──────────────────────────────────
-
-const viewedKey = () => "viewed:" + state.file.path;
-
-function readViewed() {
-  try {
-    return JSON.parse(localStorage.getItem(viewedKey())) || [];
-  } catch {
-    return [];
-  }
-}
-
-function markViewed(kind, id) {
-  const rest = readViewed().filter((v) => v.kind !== kind || v.id !== id);
-  localStorage.setItem(viewedKey(), JSON.stringify([{ kind, id }, ...rest].slice(0, 9)));
-}
-
-// ── Shared pieces ──────────────────────────────────────────────────────────
-
-function crest(team, large) {
-  const [main, trim] = team.colors;
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(main.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
-  return el("span", {
-    class: large ? "crest large" : "crest", "aria-hidden": "true",
-    style: { backgroundColor: main, borderColor: trim, color: light ? "#14232e" : "#fff" },
-  }, team.abbr.slice(0, 5));
-}
-
-const badge = (text) => el("span", { class: "badge", "aria-hidden": "true" }, text);
-
-/** Icon, name and a line that tells same-named entries apart. */
-function summary(kind, item) {
-  if (kind === "player") {
-    return [badge(item.pos), el("span", { class: "who" }, el("span", {}, item.name),
-      el("span", { class: "sub" }, `#${item.jersey}, ${teamName(item)}`))];
-  }
-  if (kind === "team") {
-    return [crest(item), el("span", { class: "who" }, el("span", {}, item.name),
-      el("span", { class: "sub" }, db.league.get(item.league).name))];
-  }
-  const teams = homeTeams(item);
-  return [badge("ICE"), el("span", { class: "who" }, el("span", {}, item.name),
-    el("span", { class: "sub" }, [item.city, teams.length === 1 ? teams[0].name : count(teams.length, "home team")]
-      .filter(Boolean).join(", ")))];
-}
-
-/**
- * A sortable table that adds rows as you scroll.
- * columns: { label, value(row) for sorting, cell(row) for display, right, main, descFirst }
- */
-function table(columns, rows, { sort = 0, descending = false, onSort, empty = "Nothing here." } = {}) {
-  if (!rows.length) return el("div", { class: "table" }, el("p", { class: "empty" }, empty));
-  const body = el("tbody");
-  const more = el("div", {});
-  let sorted, shown;
-
-  const addRows = () => {
-    body.append(...sorted.slice(shown, shown + PAGE).map((row) => el("tr", {}, columns.map((c) =>
-      el("td", { class: [c.right && "right", c.main && "main-cell"].filter(Boolean).join(" ") || null },
-        c.cell ? c.cell(row) : c.value(row) ?? "")))));
-    shown += PAGE;
-  };
-  const headers = columns.map((c, i) => el("th", { class: c.right ? "right" : null, scope: "col" },
-    el("button", { type: "button", onclick: () => {
-      descending = i === sort ? !descending : Boolean(c.descFirst);
-      sort = i;
-      apply();
-      if (onSort) onSort(sort, descending);
-    } }, c.label)));
-  function apply() {
-    const { value } = columns[sort];
-    const blank = (v) => v === null || v === undefined || v === "";
-    sorted = [...rows].sort((a, b) => {
-      const [x, y] = [value(a), value(b)];
-      if (blank(x) || blank(y)) return blank(x) - blank(y); // blanks last either way
-      const order = typeof x === "number" ? x - y : byText(x, y);
-      return descending ? -order : order;
-    });
-    headers.forEach((th, i) => {
-      if (i === sort) th.setAttribute("aria-sort", descending ? "descending" : "ascending");
-      else th.removeAttribute("aria-sort");
-    });
-    shown = 0;
-    body.replaceChildren();
-    addRows();
-  }
-  apply();
-  new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting) && shown < sorted.length) addRows();
-  }, { rootMargin: "800px" }).observe(more);
-  return el("div", {}, el("div", { class: "table" },
-    el("table", {}, el("thead", {}, el("tr", {}, headers)), body)), more);
-}
-
-const link = (kind, item, text = item.name) => el("a", { href: `#/${kind}/${item.id}` }, text);
-
-const COLUMNS = {
-  playerName: { label: "Name", main: true, value: (p) => `${p.last} ${p.first}`, cell: (p) => link("player", p) },
-  position: { label: "Position", value: (p) => Object.keys(POSITIONS).indexOf(p.pos), cell: (p) => p.pos },
-  overall: { label: "Overall", right: true, descFirst: true, value: (p) => p.overall },
-  jersey: { label: "Number", right: true, value: (p) => p.jersey },
-  playerTeam: {
-    label: "Team", value: (p) => p.team === null ? "" : teamName(p),
-    cell: (p) => p.team === null ? el("span", { class: "sub" }, teamName(p)) : link("team", db.team.get(p.team)),
-  },
-  hand: { label: "Hand", value: (p) => p.hand },
-  nation: { label: "Nationality", value: (p) => p.nation },
-  playerId: { label: "ID", right: true, value: (p) => p.id },
-};
-
-const TEAM_COLUMNS = [
-  { label: "Team", main: true, value: (t) => t.name, cell: (t) => [crest(t), link("team", t)] },
-  { label: "League", value: (t) => db.leagues.findIndex((l) => l.id === t.league), cell: (t) => db.league.get(t.league).name },
-  { label: "Arena", value: (t) => t.arena === null ? "" : db.arena.get(t.arena).name,
-    cell: (t) => t.arena === null ? "" : link("arena", db.arena.get(t.arena)) },
-  { label: "Players", right: true, descFirst: true, value: (t) => rosterOf(t).length },
-  { label: "ID", right: true, value: (t) => t.id },
-];
-
-const ARENA_COLUMNS = [
-  { label: "Arena", main: true, value: (a) => a.name, cell: (a) => link("arena", a) },
-  { label: "City", value: (a) => a.city },
-  { label: "Capacity", right: true, descFirst: true, value: (a) => a.capacity, cell: (a) => number(a.capacity) },
-  { label: "Home teams", value: (a) => homeTeams(a).length || "",
-    cell: (a) => {
-      const teams = homeTeams(a);
-      if (!teams.length) return el("span", { class: "sub" }, "None");
-      return teams.length === 1 ? link("team", teams[0]) : count(teams.length, "team");
-    } },
-  { label: "ID", right: true, value: (a) => a.id },
-];
-
-/**
- * A page with filters over a table. Filters and sorting live in the address, so Back
- * returns to the same list.
- */
-function listPage({ path, title, one, items, matches, filters, columns, sort = 0, descending = false, params }) {
-  const values = Object.fromEntries(params);
-  const results = el("div");
-  const total = el("p", { role: "status" });
-  const clear = el("button", { type: "button", onclick: () => { location.hash = `#/${path}`; } }, "Clear filters");
-
-  const save = () => {
-    const used = Object.entries(values).filter(([, v]) => v !== "");
-    history.replaceState(null, "", `#/${path}` + (used.length ? "?" + new URLSearchParams(used) : ""));
-  };
-  const update = () => {
-    const words = fold(values.q || "").split(/\s+/).filter(Boolean);
-    const rows = items.filter((item) => words.every((w) => item.key.includes(w)) && matches(item, values));
-    total.textContent = rows.length === items.length ? count(rows.length, one)
-      : `${number(rows.length)} of ${count(items.length, one)}`;
-    clear.hidden = !["q", ...filters.map((f) => f.name)].some((name) => values[name]);
-    const column = columns[values.sort] ? Number(values.sort) : sort;
-    results.replaceChildren(table(columns, rows, {
-      sort: column,
-      descending: values.dir ? values.dir === "desc" : column === sort && descending,
-      empty: `No ${one}s match these filters.`,
-      onSort: (i, desc) => {
-        values.sort = String(i);
-        values.dir = desc ? "desc" : "asc";
-        save();
-      },
-    }));
-  };
-  const change = (name, value) => { values[name] = value; save(); update(); };
-
-  const controls = [
-    el("input", { type: "search", placeholder: `Filter by name`, "aria-label": `Filter ${one}s by name`,
-      value: values.q, oninput: (e) => change("q", e.target.value) }),
-    ...filters.map((f) => {
-      const select = el("select", { "aria-label": f.label, onchange: (e) => change(f.name, e.target.value) },
-        el("option", { value: "" }, f.all),
-        f.options.map(([value, label]) => el("option", { value }, label)));
-      select.value = values[f.name] || "";
-      return select;
-    }),
-    clear,
-  ];
-  update();
-  return [el("div", { class: "head" }, el("h1", {}, title), total), el("div", { class: "filters" }, controls), results];
-}
-
-// ── Pages ──────────────────────────────────────────────────────────────────
-
-function zone(name, title, countText, below, center) {
-  const inside = [el("h2", {}, title), countText && el("span", { class: "count num" }, countText)];
-  return el("section", { class: center ? "zone center" : "zone" },
-    db ? el("a", { class: "dot", href: `#/${name}` }, inside) : el("div", { class: "dot" }, inside), below);
-}
-
-const shortcuts = (items) => el("ul", { class: "shortcuts" }, items.filter(([, n]) => n > 0).map(([label, n, href]) =>
-  el("li", {}, el("a", { href }, el("span", {}, label), el("span", { class: "num" }, number(n))))));
-
-function homePage() {
-  let players, teams, arenas, under;
-  if (db) {
-    const at = (pos) => db.players.filter((p) => p.pos === pos).length;
-    const inLeague = group(db.teams, (t) => t.league);
-    const topLeagues = ["0", "7", "20", "31", "27", "38"].map((id) => db.league.get(id)).filter(Boolean);
-    players = shortcuts([
-      ["Centers", at("C"), "#/players?pos=C"],
-      ["Left wings", at("LW"), "#/players?pos=LW"],
-      ["Right wings", at("RW"), "#/players?pos=RW"],
-      ["Defense", at("D"), "#/players?pos=D"],
-      ["Goalies", at("G"), "#/players?pos=G"],
-      ["Free agents", db.players.filter((p) => p.freeAgent).length, "#/players?on=free"],
-    ]);
-    teams = shortcuts(topLeagues.map((l) => [l.name, inLeague.get(l.id).length, `#/teams?league=${l.id}`]));
-    const homes = db.arenas.map((a) => homeTeams(a).length);
-    arenas = shortcuts([
-      ["One home team", homes.filter((n) => n === 1).length, "#/arenas?use=one"],
-      ["Shared by teams", homes.filter((n) => n > 1).length, "#/arenas?use=shared"],
-      ["No home team", homes.filter((n) => n === 0).length, "#/arenas?use=none"],
-    ]);
-    const viewed = readViewed().filter((v) => db[v.kind]?.has(v.id));
-    under = viewed.length > 0 && el("section", { class: "under" }, el("h2", {}, "Recently viewed"),
-      el("ul", { class: "recent" }, viewed.map((v) => el("li", {},
-        el("a", { href: `#/${v.kind}/${v.id}` }, summary(v.kind, db[v.kind].get(v.id)))))));
-  } else {
-    teams = el("div", { class: "start" },
-      el("p", {}, "Open a roster .db file to start."),
-      el("button", { class: "primary", type: "button", onclick: () => openRoster() }, "Open roster"));
-    under = state.recent.length > 0 && el("section", { class: "under" }, el("h2", {}, "Recent rosters"),
-      el("ul", { class: "recent" }, state.recent.map((r) => el("li", {},
-        el("button", { type: "button", title: r.path, onclick: () => openRoster(r.path) }, badge("DB"),
-          el("span", { class: "who" }, el("span", {}, r.name), el("span", { class: "sub" }, r.folder)))))));
-  }
-  return [
-    el("div", { class: "rink" },
-      zone("players", "Players", db && number(db.players.length), players),
-      el("div", { class: "line" }),
-      zone("teams", "Teams", db && number(db.teams.length), teams, true),
-      el("div", { class: "line" }),
-      zone("arenas", "Arenas", db && number(db.arenas.length), arenas)),
-    under,
-  ];
-}
-
-const leagueFilter = () => ({
-  name: "league", label: "League", all: "All leagues", options: db.leagues.map((l) => [l.id, l.name]),
-});
-
-function playersPage(params) {
-  const nations = [...new Set(db.players.map((p) => p.nation).filter(Boolean))].sort(byText);
-  return listPage({
-    path: "players", title: "Players", one: "player", items: db.players, params,
-    columns: [COLUMNS.playerName, COLUMNS.position, COLUMNS.overall, COLUMNS.jersey, COLUMNS.playerTeam,
-      COLUMNS.hand, COLUMNS.nation, COLUMNS.playerId],
-    filters: [
-      { name: "pos", label: "Position", all: "All positions", options: Object.entries(POSITIONS) },
-      leagueFilter(),
-      { name: "on", label: "Team status", all: "On a team or not",
-        options: [["team", "On a team"], ["free", "Free agents"], ["none", "No team"]] },
-      { name: "nation", label: "Nationality", all: "All nationalities", options: nations.map((n) => [n, n]) },
-    ],
-    matches: (p, v) => (!v.pos || p.pos === v.pos)
-      && (!v.league || (p.team !== null && db.team.get(p.team).league === v.league))
-      && (!v.on || v.on === (p.team !== null ? "team" : p.freeAgent ? "free" : "none"))
-      && (!v.nation || p.nation === v.nation),
-  });
-}
-
-function teamsPage(params) {
-  return listPage({
-    path: "teams", title: "Teams", one: "team", items: db.teams, params, columns: TEAM_COLUMNS, sort: 1,
-    filters: [leagueFilter()],
-    matches: (t, v) => !v.league || t.league === v.league,
-  });
-}
-
-function arenasPage(params) {
-  return listPage({
-    path: "arenas", title: "Arenas", one: "arena", items: db.arenas, params, columns: ARENA_COLUMNS,
-    filters: [{ name: "use", label: "Home teams", all: "Any home teams",
-      options: [["one", "One home team"], ["shared", "Shared by teams"], ["none", "No home team"]] }],
-    matches: (a, v) => !v.use || v.use === ["none", "one"][homeTeams(a).length] || (v.use === "shared" && homeTeams(a).length > 1),
-  });
-}
-
-const facts = (pairs) => el("dl", { class: "facts" }, pairs.filter(([, v]) => v !== null && v !== undefined && v !== "")
-  .map(([label, value]) => el("div", {}, el("dt", {}, label), el("dd", {}, value))));
-const back = (path, label) => el("a", { class: "back", href: `#/${path}` }, label);
-
-function playerPage(p) {
-  const ratings = el("section", {}, el("h2", {}, "Ratings"));
-  api(`/api/ratings/${p.id}`).then((groups) => ratings.append(groups.length
-    ? el("div", { class: "ratings" }, groups.map((g) => el("div", {}, el("h3", {}, g.name), g.ratings.map((r) =>
-      el("div", { class: "rating" }, el("span", {}, r.name),
-        // Ratings run from 36 to 99.
-        el("span", { class: "track" }, el("i", { style: { width: `${(r.value - 36) / 63 * 100}%` } })),
-        el("b", {}, String(r.value)))))))
-    : el("p", {}, "This player has no ratings in the roster."))).catch(showProblem);
-
-  const team = p.team === null ? null : db.team.get(p.team);
-  const others = (db.playerTeams.get(p.id) || []).map((m) => m.team).filter((id) => id !== p.team && db.team.has(id));
-  return [
-    back("players", "All players"),
-    el("div", { class: "title" }, team && crest(team, true),
-      el("div", {}, el("h1", {}, p.name), el("p", {}, `${POSITIONS[p.pos] || "Unknown position"}, #${p.jersey}, `,
-        team ? link("team", team) : teamName(p))),
-      p.overall !== null && el("div", { class: "overall" }, el("b", {}, String(p.overall)), el("span", {}, "Overall"))),
-    facts([
-      [p.pos === "G" ? "Catches" : "Shoots", p.hand === "R" ? "Right" : "Left"],
-      ["Height", feet(p.height)],
-      ["Weight", p.weight && `${p.weight} lb`],
-      ["Born", p.born && birthday(p.born)],
-      ["Birthplace", p.birthplace],
-      ["Nationality", p.nation],
-      ["Player ID", String(p.id)],
-    ]),
-    ratings,
-    others.length > 0 && el("section", {}, el("h2", {}, "Also plays for"),
-      table(TEAM_COLUMNS, others.map((id) => db.team.get(id)))),
-  ];
-}
-
-function teamPage(t) {
-  const rows = rosterOf(t).filter((m) => db.player.has(m.player)).map((m) => ({ ...db.player.get(m.player), ...m }));
-  const arena = t.arena === null ? null : db.arena.get(t.arena);
-  const name = { ...COLUMNS.playerName, cell: (p) => [link("player", p), p.captaincy && ` (${p.captaincy})`] };
-  return [
-    back("teams", "All teams"),
-    el("div", { class: "title" }, crest(t, true), el("div", {}, el("h1", {}, t.name),
-      el("p", {}, el("a", { href: `#/teams?league=${t.league}` }, db.league.get(t.league).name),
-        arena && [", plays at ", link("arena", arena)]))),
-    facts([["City", t.city], ["Abbreviation", t.abbr], ["Team ID", String(t.id)]]),
-    el("section", {}, el("h2", {}, `Roster (${rows.length})`),
-      table([name, COLUMNS.position, COLUMNS.overall, COLUMNS.jersey, COLUMNS.hand, COLUMNS.nation, COLUMNS.playerId], rows,
-        { sort: 1, empty: "Nobody is on this team." })),
-  ];
-}
-
-function arenaPage(a) {
-  return [
-    back("arenas", "All arenas"),
-    el("div", { class: "title" }, el("div", {}, el("h1", {}, a.name), a.city && el("p", {}, a.city))),
-    facts([["Capacity", number(a.capacity)], ["Average attendance", `${a.attendance}%`], ["Arena ID", String(a.id)]]),
-    el("section", {}, el("h2", {}, "Home teams"),
-      table(TEAM_COLUMNS.filter((c) => c.label !== "Arena"), homeTeams(a), { empty: "No team plays here." })),
-  ];
-}
-
-function render() {
-  const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
-  const [page, id] = path.split("/");
-  const params = new URLSearchParams(query);
-  const lists = { players: playersPage, teams: teamsPage, arenas: arenasPage };
-  const details = { player: playerPage, team: teamPage, arena: arenaPage };
-  let content, title;
-  if (db && lists[page]) {
-    content = lists[page](params);
-    title = page[0].toUpperCase() + page.slice(1);
-  } else if (db && details[page] && db[page].has(Number(id))) {
-    const item = db[page].get(Number(id));
-    markViewed(page, item.id);
-    content = details[page](item);
-    title = item.name;
-  } else {
-    content = homePage();
-  }
-  document.title = title ? `${title} | ${APP_NAME}` : APP_NAME;
-  $("main").replaceChildren(...content.filter(Boolean));
-  document.querySelectorAll(".bar nav a").forEach((a) => {
-    a.hidden = !db;
-    if (page && a.hash.slice(2).startsWith(page)) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  });
-}
-
-// ── Search ─────────────────────────────────────────────────────────────────
-
-/** Best matches first: name starts with the text, then a word does, then anywhere. */
-function find(items, text, limit) {
-  const words = text.split(/\s+/);
-  return items.filter((item) => words.every((w) => item.key.includes(w))).map((item) => {
-    const starts = item.key.startsWith(text) || item.lastKey === text;
-    const word = item.key.split(" ").some((part) => part.startsWith(words[0]));
-    return { item, rank: starts ? 0 : word ? 1 : 2 };
-  }).sort((a, b) => a.rank - b.rank || (b.item.overall || 0) - (a.item.overall || 0) || byText(a.item.name, b.item.name))
-    .slice(0, limit).map((match) => match.item);
-}
-
-let selected = -1;
-
-function closeSearch() {
-  $("results").hidden = true;
-  $("q").setAttribute("aria-expanded", "false");
-  $("q").removeAttribute("aria-activedescendant");
-}
-
-function select(index) {
-  const options = [...$("results").querySelectorAll("a")];
-  if (!options.length) return;
-  selected = (index + options.length) % options.length;
-  options.forEach((a, i) => a.setAttribute("aria-selected", String(i === selected)));
-  options[selected].scrollIntoView({ block: "nearest" });
-  $("q").setAttribute("aria-activedescendant", options[selected].id);
-}
-
-function search() {
-  const text = fold($("q").value.trim());
-  if (!text || !db) return closeSearch();
-  const groups = [
-    ["Players", "player", find(db.players, text, 6)],
-    ["Teams", "team", find(db.teams, text, 4)],
-    ["Arenas", "arena", find(db.arenas, text, 3)],
-  ].filter(([, , items]) => items.length);
-  let n = 0;
-  const content = groups.flatMap(([label, kind, items]) => [
-    el("div", { class: "group", role: "presentation" }, label),
-    ...items.map((item) => el("a", {
-      id: `match-${n++}`, href: `#/${kind}/${item.id}`, role: "option", tabindex: "-1", onclick: leaveSearch,
-    }, summary(kind, item))),
-  ]);
-  $("results").replaceChildren(...(content.length ? content : [el("p", { class: "none" }, "No matches.")]));
-  $("results").hidden = false;
-  $("q").setAttribute("aria-expanded", "true");
-  $("q").removeAttribute("aria-activedescendant");
-  select(0);
-}
-
-function leaveSearch() {
-  $("q").value = "";
-  $("q").blur();
-  closeSearch();
-}
-
-$("q").addEventListener("input", search);
-$("q").addEventListener("focus", search);
-$("q").addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    select(selected + (e.key === "ArrowDown" ? 1 : -1));
-  } else if (e.key === "Enter") {
-    if (!$("results").hidden) $("results").querySelectorAll("a")[selected]?.click();
-  } else if (e.key === "Escape") {
-    leaveSearch();
-  }
-});
-document.addEventListener("pointerdown", (e) => { if (!$("search").contains(e.target)) closeSearch(); });
-document.addEventListener("focusin", (e) => { if (!$("search").contains(e.target)) closeSearch(); });
-document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && db && !e.target.closest("input, select, textarea")) {
-    e.preventDefault();
-    $("q").focus();
-  }
-});
-
-// ── Start ──────────────────────────────────────────────────────────────────
 
 $("open").addEventListener("click", () => openRoster());
-window.addEventListener("hashchange", () => {
-  showProblem(null);
-  render();
-  window.scrollTo(0, 0);
-  $("main").focus({ preventScroll: true });
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === "o") {
+    e.preventDefault();
+    openRoster();
+  } else if (e.key === "f" && db) {
+    e.preventDefault();
+    $("filters").querySelector("input").select();
+  }
 });
 
 (async () => {
@@ -585,5 +468,4 @@ window.addEventListener("hashchange", () => {
   } catch (error) {
     showProblem(error);
   }
-  render();
 })();

@@ -42,11 +42,12 @@ def calc_crc(data, length, start=0):
 # ── Bit-stream utilities (big-endian bit packing) ─────────────────────────────
 
 def read_bits(data, bit_offset, bit_count):
-    first = bit_offset >> 3
-    last = (bit_offset + bit_count + 7) >> 3
-    chunk = int.from_bytes(data[first:last], "big")
-    spare = (last << 3) - (bit_offset + bit_count)
-    return (chunk >> spare) & ((1 << bit_count) - 1)
+    result = 0
+    for i in range(bit_count):
+        byte_idx = (bit_offset + i) >> 3
+        bit_idx = 7 - ((bit_offset + i) & 7)
+        result = (result << 1) | ((data[byte_idx] >> bit_idx) & 1)
+    return result
 
 
 def write_bits(data, bit_offset, bit_count, value):

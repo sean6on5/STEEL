@@ -18,9 +18,6 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
-    "/fonts/Archivo-Regular.ttf": ("fonts/Archivo-Regular.ttf", "font/ttf"),
-    "/fonts/Archivo-SemiBold.ttf": ("fonts/Archivo-SemiBold.ttf", "font/ttf"),
-    "/fonts/BigShouldersDisplay-Bold.ttf": ("fonts/BigShouldersDisplay-Bold.ttf", "font/ttf"),
 }
 MAX_BODY = 64 * 1024
 

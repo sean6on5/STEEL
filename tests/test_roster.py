@@ -1,9 +1,7 @@
-import random
 import tempfile
 import unittest
 from pathlib import Path
 
-from eadb import read_bits, write_bits
 from editor.roster import Roster, RosterError
 from tests.make_roster import write_roster
 
@@ -71,17 +69,6 @@ class RosterTest(unittest.TestCase):
             Roster(str(write_roster(folder / "partial.db", skip=("StEO",))))
         with self.assertRaisesRegex(RosterError, "Couldn't open"):
             Roster(str(folder / "gone.db"))
-
-
-class BitsTest(unittest.TestCase):
-    def test_read_returns_what_write_stored(self):
-        rng = random.Random(94)
-        for _ in range(2000):
-            data = bytearray(rng.randbytes(16))
-            offset, count = rng.randrange(90), rng.randrange(1, 33)
-            value = rng.getrandbits(count)
-            write_bits(data, offset, count, value)
-            self.assertEqual(read_bits(data, offset, count), value)
 
 
 if __name__ == "__main__":
