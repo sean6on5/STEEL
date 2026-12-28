@@ -152,9 +152,13 @@ class ConvertTest(unittest.TestCase):
 
     def test_the_middle(self):
         skater = convert.convert({**self.skills("c", 3, 15), "passing": 17, "puckhandling": 19, "strength": 15})
-        self.assertEqual([skater[f"rating:{code}"] for code in ("AdEb", "dURo", "zXqY", "NvCi", "ZaRf")], [85, 88, 88, 91, 85])
+        self.assertEqual([skater[f"rating:{code}"] for code in ("AdEb", "dURo", "zXqY", "NvCi", "ZaRf")], [85, 90, 90, 96, 85])
         goalie = convert.convert({**self.skills("g", 3, 15), "glove": 19, "lowshots": 17, "gpassing": 13, "gpuckhandling": 20})
-        self.assertEqual([goalie[f"rating:{code}"] for code in ("qrTD", "xuje", "RNMn", "dURo", "DjIk")], [91, 90, 88, 82, 88])
+        self.assertEqual([goalie[f"rating:{code}"] for code in ("qrTD", "xuje", "RNMn", "dURo", "DjIk")], [96, 93, 90, 82, 88])
+
+    def test_the_ends(self):
+        speeds = [convert.convert(self.skills("c", 3, skill))["rating:AdEb"] for skill in (10, 14, 16, 20)]
+        self.assertEqual(speeds, [78, 84, 88, 99])
 
     def test_discipline_follows_penalties(self):
         def rating(*season):

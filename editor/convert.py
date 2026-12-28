@@ -1,9 +1,10 @@
 """Turns Franchise Hockey Manager ratings into the game's, skill by skill.
 
-A 15 in FHM is an 85 here, and that is the middle. Each point above or below it is worth
-STEP, which was measured on 67 skaters who had been updated by hand. FHM puts a few skills on
-another scale: a good NHL player can have 6 for shooting range. Those have their own middle
-and step, measured the same way.
+A 15 in FHM is an 85 here, and that is the middle. Each point below it is worth STEP, and each
+point above it ABOVE, so the best players stand out and a 20 is a 99. Both were measured on 67
+skaters who had been updated by hand. FHM puts a few skills on another scale: a good NHL player
+can have 6 for shooting range. Those have their own middle and a single step, measured the
+same way.
 
 Some ratings depend on a player's reputation, which FHM doesn't know. They get a fixed
 number to adjust by hand.
@@ -11,7 +12,7 @@ number to adjust by hand.
 
 from .overall import estimate
 
-MIDDLE, STEP = 85, 1.5
+MIDDLE, STEP, ABOVE = 85, 1.5, 2.75
 
 # rating: the FHM skills it is the average of, and the rating at 15 and the step if not the usual
 SKATER = {
@@ -105,9 +106,11 @@ def _sum(start, weights, skills):
     return start + sum(weight * skills[skill] for skill, weight in weights.items())
 
 
-def _rating(skills, sources, middle=MIDDLE, step=STEP):
+def _rating(skills, sources, middle=MIDDLE, step=None):
     sources = sources.split()
     level = sum(skills[source] for source in sources) / len(sources)
+    if step is None:
+        step = ABOVE if level > 15 else STEP
     return middle + step * (level - 15)
 
 

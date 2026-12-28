@@ -883,6 +883,7 @@ async function importPlayer(selected) {
   list.none.textContent = "Search for a player.";
 
   const target = el("select", { "aria-label": "Import to", onchange: () => compare() });
+  const mismatch = el("p", { class: "quiet", hidden: true });
   const season = el("select", { "aria-label": "Ratings from", onchange: () => load(Number(season.value)) });
   const parts = Object.fromEntries(["bio", "attributes", "career"].map((key) =>
     [key, el("input", { type: "checkbox", checked: true, onchange: () => draw() })]));
@@ -891,6 +892,7 @@ async function importPlayer(selected) {
   const ageLabel = el("label", { class: "check", title: "The game takes place in 2015-16 and works out ages from that." }, sameAge, el("span"));
   options.append(
     el("label", {}, el("span", {}, "Import to"), target),
+    mismatch,
     el("label", {}, el("span", {}, "Ratings from"), season),
     el("div", { class: "row-buttons" }, el("label", { class: "check" }, parts.bio, "Bio and draft"),
       el("label", { class: "check" }, parts.attributes, "Attributes"), el("label", { class: "check" }, parts.career, games), ageLabel));
@@ -914,16 +916,16 @@ async function importPlayer(selected) {
   const fill = () => {
     const kind = found.goalie ? "goalie" : "skater";
     const fits = (p) => (p.pos === "G") === found.goalie;
-    const same = db.players.filter((p) => fits(p) && p !== selected && p.key === fold(nameOf(person)));
-    // Someone's own entry comes first. Anyone else who happens to be selected is only replaced on purpose.
-    const own = selected && fits(selected) && person.recommended ? [selected] : [];
-    const other = selected && fits(selected) && !own.length ? [selected] : [];
+    // The selected player comes first, then anyone in the roster with the same name.
+    const over = db.players.filter((p) => fits(p) && p !== selected && p.key === fold(nameOf(person)));
+    if (selected && fits(selected)) over.unshift(selected);
     const slots = schema.slots[kind];
-    const over = (p) => el("option", { value: p.id }, `Over ${nameOf(p)} (${db.team.get(p.team)?.abbr || noTeam(p)}, ID ${p.id})`);
-    target.replaceChildren(...[...own, ...same].map(over),
-      el("option", { value: "", disabled: !slots }, `A new free agent (${slots} empty ${kind} slot${slots === 1 ? "" : "s"} left)`),
-      ...other.map(over));
-    if (!slots && !own.length && !same.length) target.selectedIndex = other.length ? 1 : -1;
+    target.replaceChildren(...over.map((p) =>
+      el("option", { value: p.id }, `Over ${nameOf(p)} (${db.team.get(p.team)?.abbr || noTeam(p)}, ID ${p.id})`)),
+      el("option", { value: "", disabled: !slots }, `A new free agent (${slots} empty ${kind} slot${slots === 1 ? "" : "s"} left)`));
+    if (!slots && !over.length) target.selectedIndex = -1;
+    mismatch.hidden = !selected || fits(selected);
+    if (selected) mismatch.textContent = `${nameOf(selected)} is a ${found.goalie ? "skater" : "goalie"}, so this ${kind} can't go over them.`;
     season.replaceChildren(...found.seasons.map((s) =>
       el("option", { value: s.year }, `${seasonName(s.year)} (${PLACES[s.position]}, est. overall ${s.overall})`)).reverse());
     if (!found.seasons.length) season.append(el("option", {}, "FHM has no ratings for this player"));
