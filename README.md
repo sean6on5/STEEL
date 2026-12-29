@@ -46,7 +46,7 @@ Countless other modders who surely contributed in some way, I just didn’t dire
 
 ## New editor (in progress)
 
-An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players can be edited. Teams and arenas can only be looked at so far.
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and team lines can be edited. The rest of the team data and arenas can only be looked at so far.
 
 - Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
@@ -67,6 +67,11 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top. A stick has one `_tm` and three colors.
 - Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
 - The brand filter goes by the Brand column in `csv`, or the first word of a name from `fe/loc/nhl_eng_us.db`. Gear without a brand only shows under All brands.
+
+**Lines.** The Lines tab of a team has every spot the game keeps: forward lines, pairs and goalies, power plays, penalty kills, overtime, shootout and extra attackers.
+- Pick a player in a spot's list, or drag one from the team's players. Dragging one spot onto another swaps the two.
+- The game's own teams dress 18 skaters and 2 goalies. Putting a scratched player in a spot dresses them, and whoever loses their last spot sits out if that makes one too many.
+- Fill empty spots and Auto lines go by estimated overall and position.
 
 **Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
 

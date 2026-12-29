@@ -225,7 +225,7 @@ const SECTIONS = {
     ],
     filters: () => [leagueFilter()],
     matches: (r, v) => !v.league || r.item.league === v.league,
-    tabs: { "Team Data": teamData, Roster: teamRoster },
+    tabs: { "Team Data": teamData, Roster: teamRoster, Lines: teamLines },
   },
   arenas: {
     label: "Arenas", one: "arena", rows: () => db.arenaRows, total: () => db.arenas.length, sort: 2,

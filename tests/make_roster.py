@@ -2,13 +2,14 @@
 
 import struct
 
-from editor import career, player_form
+from editor import career, lines, player_form
 from editor import fields as f
 from eadb import FTYPE_STRING, FTYPE_UINT, EAField
 
 TEXT = {"HdeP": 32, "QbMR": 32, "MFzJ": 32, "YmkJ": 48, "QNTI": 32, "xsnn": 8, "bAFc": 48, "bhQD": 48, "lyxL": 12}
 # Sizes that matter to a test. The rest are 24 bits, which holds anything.
-BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{code: 6 for code in player_form.TRAIT_SLOTS}}
+BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{code: 6 for code in player_form.TRAIT_SLOTS},
+        **{code: 1 for code in (*lines.UNIT_OF, lines.DRESSED)}}
 AI = {code for _, items in f.SKATER_RATINGS + f.GOALIE_RATINGS for code, _ in items} | {"wBIz", "eWUF"}
 LAYOUT = {
     f.BIOS: ["wBIz", "dXSB", "HdeP", "QbMR", "vjla", "GRkp", "sVRt", "ypBQ", "sNZW", "qFnd", "JKLp",
@@ -18,7 +19,7 @@ LAYOUT = {
     f.GOALIE_AI: sorted(AI),
     f.SKATER_GEAR: ["wBIz", "wXFx", "AOOe", "NISO"],
     f.GOALIE_GEAR: ["wBIz", "mIUA", "sNrJ", "gcpj", "JOlt", *(code for zone in f.GOALIE_COLORS["pads"] for code in zone)],
-    f.ROSTERS: ["dXSB", "XSWT", "sVRt", "mCcl"],
+    f.ROSTERS: ["dXSB", "XSWT", "sVRt", "mCcl", lines.DRESSED, *lines.UNIT_OF],
     f.FREE_AGENTS: ["XSWT"],
     f.TEAM_GEAR: ["dXSB", "jJpM", "TKWL", "VhbR", "FccT", *(code for zone in f.TEAM_GEAR_COLORS for code in zone)],
     f.TEAMS: ["vfEq", "YmkJ", "QNTI", "xsnn", "xMjj", "iIBl", "buDa", "ZXmA", "Mqej", "EUWQ", "XLfd",
