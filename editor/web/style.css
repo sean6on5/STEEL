@@ -375,3 +375,33 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .look-item .quiet { display: block; }
 .look-teams { display: grid; gap: 4px; max-height: 60vh; overflow: auto; }
 .look-teams button { text-align: left; }
+
+.map-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 16px; }
+.map-frame { min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; background: var(--window); }
+.map-board { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.map-board > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map-board svg { touch-action: none; user-select: none; }
+.area { cursor: move; }
+.area .shape { fill: var(--area); fill-opacity: .15; }
+.area rect { stroke: var(--area); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.area .around { fill: transparent; stroke-dasharray: 4 3; }
+.area:hover .shape, .area.chosen .shape { fill-opacity: .25; }
+.area.chosen rect { stroke-width: 2.5px; }
+.middle { stroke: #fff; stroke-width: 1px; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.handle { fill: #fff; stroke: #1a1a1a; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.handle:is(.nw, .se) { cursor: nwse-resize; }
+.handle:is(.ne, .sw) { cursor: nesw-resize; }
+.handle:is(.n, .s) { cursor: ns-resize; }
+.handle:is(.e, .w) { cursor: ew-resize; }
+.map-side { min-height: 0; overflow: auto; padding: 2px; display: flex; flex-direction: column; gap: 12px; }
+.map-areas { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 8px; }
+.map-areas button { display: flex; align-items: center; gap: 8px; text-align: left; }
+.map-areas [aria-pressed="true"] { background: var(--select); border-color: var(--select-edge); }
+.map-areas .dot { width: 12px; height: 12px; border: 1px solid rgb(0 0 0 / .4); }
+dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 0 6px; background: var(--panel); border: 1px solid var(--edge); }
+.map-about { display: grid; gap: 8px; }
+.map-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.map-try { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+.map-numbers label { display: grid; gap: 2px; }
+.map-numbers :is(input, select) { width: 100%; }
+@media (max-width: 760px) { .map-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; overflow: auto; } }

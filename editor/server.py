@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, career_tool, fhm_import, gear, images, masks, models, preview, teamart
+from . import APP_NAME, arena_data, arenas, career_tool, dxt, fhm_import, gear, images, masks, models, namemaps, preview, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -33,6 +33,7 @@ STATIC = {
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/loc.js": ("loc.js", "text/javascript; charset=utf-8"),
+    "/namemaps.js": ("namemaps.js", "text/javascript; charset=utf-8"),
     "/teamcopy.js": ("teamcopy.js", "text/javascript; charset=utf-8"),
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
@@ -290,8 +291,11 @@ class Editor:
     def import_mask(self, style, paint):
         """Asks for a .dds and puts it in the mod as a mask paint."""
         written = self.import_dds(f"Choose the DDS for mask style {style}, paint {paint}",
-                                  lambda data: self.game.write_mask(style, paint, data))
-        return {"done": True, "file": os.path.basename(written[0]), "replaced": written[1]} if written else {"done": False}
+                                  lambda data: (*self.game.write_mask(style, paint, data), dxt.note(data, "DXT1")))
+        if not written:
+            return {"done": False}
+        path, replaced, note = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "note": note}
 
     def import_dds(self, title, write):
         """Asks for a .dds and gives its bytes to `write`, which puts it in the mod. Returns what that returns, or None
@@ -326,12 +330,15 @@ class Editor:
     def import_art(self, key, numbers):
         """Asks for a .dds and puts it in the mod as a team logo or a part of a uniform."""
         slot = teamart.find(key, numbers)
-        written = self.import_dds(f"Choose the DDS for: {slot.title}",
-                                  lambda data: teamart.put(self.game, key, numbers, data))
+
+        def write(data):
+            made = teamart.put(self.game, key, numbers, data)
+            return *made, dxt.note(data, teamart.kind(self.game, key, numbers))
+        written = self.import_dds(f"Choose the DDS for: {slot.title}", write)
         if not written:
             return {"done": False}
-        path, replaced, made_from = written
-        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "madeFrom": made_from}
+        path, replaced, made_from, note = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "madeFrom": made_from, "note": note}
 
     def export_art(self, key, numbers):
         self.read_game()
@@ -423,10 +430,29 @@ class Editor:
         finally:
             self.read_game()
 
-    def art_picture(self, key, numbers):
+    def art_picture(self, key, numbers, widest=256):
         game = self.game
         stamp = teamart.stamp(game, key, numbers)
-        return ((lambda: teamart.png(game, key, numbers)), stamp) if stamp else None
+        return ((lambda: teamart.png(game, key, numbers, widest)), f"{stamp}|{widest}") if stamp else None
+
+    def name_map(self, numbers):
+        with self.lock:
+            self.read_game()  # files may have been added since
+            try:
+                return namemaps.read(self.game, numbers)
+            except images.ImageError as ex:
+                raise EditError(str(ex)) from ex
+
+    def write_name_map(self, numbers, stamp, areas):
+        with self.lock:
+            self.read_game()
+            try:
+                path, replaced, _ = namemaps.write(self.game, numbers, stamp, areas)
+            except images.ImageError as ex:
+                raise EditError(str(ex)) from ex
+            finally:
+                self.read_game()
+        return {"file": os.path.basename(path), "replaced": replaced}
 
     def export_mask(self, style, paint):
         """Saves a mask paint as a .dds, where the person wants it."""
@@ -707,9 +733,10 @@ def make_server(editor, port=0):
             m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
             if arena:
                 found = editor.arena_picture(arena[1], int(arena[2]), int(arena[3]))
-            elif m and m[1] in teamart.ALL:
+            elif m and m[1].removeprefix("large") in teamart.ALL:
                 try:
-                    found = editor.art_picture(m[1], [int(n) for n in m.groups()[1:] if n])
+                    found = editor.art_picture(m[1].removeprefix("large"), [int(n) for n in m.groups()[1:] if n],
+                                               1024 if m[1].startswith("large") else 256)
                 except LookupError:
                     found = None
             elif m and m[4]:
@@ -784,6 +811,8 @@ def make_server(editor, port=0):
                     return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
+                case ["name-map", numbers] if re.fullmatch(NUMBERS, numbers):
+                    return editor.name_map([int(n) for n in numbers.split("_")])
                 case ["previews", team]:
                     return editor.previews(int(team))
                 case ["jerseys"]:
@@ -838,6 +867,8 @@ def make_server(editor, port=0):
                     return work(key, [int(n) for n in numbers.split("_")])
                 case ["art", "copy", key, numbers] if re.fullmatch(NUMBERS, numbers) and re.fullmatch(NUMBERS, body["from"]):
                     return editor.copy_art(key, *([int(n) for n in one.split("_")] for one in (body["from"], numbers)))
+                case ["name-map", numbers] if re.fullmatch(NUMBERS, numbers):
+                    return editor.write_name_map([int(n) for n in numbers.split("_")], body["stamp"], body["areas"])
                 case ["previews", "choose", kind]:
                     return editor.choose_preview_tool(kind)
                 case ["previews"]:

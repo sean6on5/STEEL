@@ -6,7 +6,7 @@ A logo goes by the team's art ID. A uniform goes by three numbers: the cut, the 
 import re
 from collections import namedtuple
 
-from . import images, masks, menuart, rpsgl
+from . import dxt, images, masks, menuart, rpsgl
 from .gamefiles import ART, JERSEY, FolderError
 from .images import ImageError
 
@@ -44,7 +44,7 @@ SLOTS = {
 }
 ALL = {key: slot for slots in SLOTS.values() for key, slot in slots.items()}
 NUMBERS = {LOGO: 1, UNIFORM: 3}
-SIZES = ("Save it with a width and height that are powers of two, in {}, with mipmaps.")
+SIZES = "Save it with a width and height that are powers of two, with mipmaps."
 
 
 def find(key, numbers):
@@ -99,6 +99,12 @@ def about(game, what, numbers):
     return found
 
 
+def kind(game, key, numbers):
+    """The format of a slot's picture."""
+    data = game.bytes_of(game.texture_file(find(key, numbers).path.format(*numbers))[1])
+    return _texture(ALL[key], data).kind if ALL[key].texture else "BGRA"
+
+
 def stamp(game, key, numbers):
     """Text that changes when the file behind a picture does, or None if there is none."""
     source = game.texture_file(find(key, numbers).path.format(*numbers))
@@ -111,12 +117,12 @@ def stamp(game, key, numbers):
         return None
 
 
-def png(game, key, numbers):
+def png(game, key, numbers, widest=256):
     slot = find(key, numbers)
     source = game.texture_file(slot.path.format(*numbers))
     data = source and game.bytes_of(source[1])
     try:
-        picture = data and _read(slot, data, 256)
+        picture = data and _read(slot, data, widest)
         return images.png(images.rows(picture, alpha=slot.see_through)) if picture else None
     except ImageError:
         return None
@@ -185,7 +191,7 @@ def put(game, key, numbers, dds):
     try:
         new = images.read(dds)
     except ImageError as ex:
-        what = "is damaged or incomplete" if str(ex) in ("damaged", "cut short") else "has a format or size this editor doesn't know"
+        what = "is damaged or incomplete" if str(ex) in ("damaged", "cut short") else "has a format or size this editor doesn't know. Use DXT1, DXT3, DXT5 or uncompressed"
         raise ImageError(f"That DDS {what}.") from ex
     made_from = None
 
@@ -206,16 +212,13 @@ def put(game, key, numbers, dds):
         if not texture:
             raise ImageError(f"The file for this has no {slot.title.lower()} in it.")
         _check(new, texture)
-        return rpsgl.replace(old, texture.index, new)
+        return rpsgl.replace(old, texture.index, dxt.converted(new, texture.kind))
     path, replaced = game.write_texture(slot.path.format(*numbers), change)
     return path, replaced, made_from
 
 
 def _check(new, old):
-    """Uniform textures can get larger or smaller, but keep their shape and format."""
-    name = {"DXT1": "DXT1 (BC1)", "DXT3": "DXT3 (BC2)", "DXT5": "DXT5 (BC3)", "BGRA": "uncompressed 32-bit"}
+    """Uniform textures can get larger or smaller, but keep their shape."""
     if new.width * old.height != new.height * old.width:
         raise ImageError(f"That DDS is {new.width} × {new.height}, which is another shape than the {old.width} × {old.height} "
-                         f"it would replace. {SIZES.format(name[old.kind])}")
-    if old.kind != "BGRA" and new.kind != old.kind:
-        raise ImageError(f"That DDS is {name[new.kind]}, and this texture has to be {name[old.kind]}. {SIZES.format(name[old.kind])}")
+                         f"it would replace. {SIZES}")
