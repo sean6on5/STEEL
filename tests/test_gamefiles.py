@@ -147,8 +147,9 @@ class GameFilesTest(unittest.TestCase):
                 # The mod has the same pads 1, and replaced pads 2 without making a picture of them.
                 self.put(self.mod, parts.format(number, part), red if number == 1 else blue)
         self.put(self.mod, parts.format(3, "dm"), red)
+        self.put(self.original, menu.format(100), card((0, 255, 0, 255)))
         game = self.game()
-        self.assertEqual(game.available()["pads"], [1, 2])  # 3 has no colors
+        self.assertEqual(game.available()["pads"], [1, 2])  # 3 has no colors, and 100 is only in the menus
         self.assertEqual(color_of(game.picture("pads", 1)), (0, 255, 0, 255))
         self.assertEqual(color_of(game.picture("pads", 2)), (0, 0, 255, 255))
 
