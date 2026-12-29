@@ -15,7 +15,7 @@ from .player_form import EditError
 FILES = {
     "center": ("rendering/icesurface/centerlogo_{}_cm", "Center ice logo", f.TEAMS, "lOnr"),
     "line": ("rendering/icesurface/ice_cline_{}_cm", "Center line", f.ARENAS, "bEYE"),
-    "reflection": ("rendering/icesurface/icesurface_{}_bm", "Ice from above", f.ARENAS, "hDRl"),
+    "reflection": ("rendering/icesurface/icesurface_{}_bm", "Ice from above", f.ARENAS, "nyDr"),
     "screens": ("rendering/jumbotron/texlib_{}", "Scoreboard screens", f.ARENAS, "hDRl"),
     "tunnel": ("rendering/tunnel/texlib_{}", "Tunnel to the ice", f.TEAMS, "StZX"),
     "spotlight": ("rendering/spotlight/texlib_{}", "Spotlight", f.TEAMS, "TTmQ"),
