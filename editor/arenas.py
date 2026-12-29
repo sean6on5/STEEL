@@ -28,7 +28,7 @@ WIDEST = 256  # for the pictures on the page
 # What the materials of a building are, by words in their names. The first that fits counts.
 SHADOWS = "Baked light and shadow"
 PARTS = [
-    ("Banners and signs", "Banners", r"banner|_ban\d*$|_ban_|flags|champs|cloth_ric"),
+    ("Banners and signs", "Banners", r"banner|_ban\d*$|_ban_|flags|champs|cloth_ric|cloth_ad_team"),
     ("Banners and signs", "Ads on the boards", r"^boardad|adsonly"),
     ("Banners and signs", "Ads on the benches", r"^benchad|bench_ad"),
     ("Banners and signs", "Ad boards in the stands", r"^adbd|powerring|^glassambient_ads"),
