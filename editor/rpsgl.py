@@ -64,11 +64,11 @@ def _uses(data, parts, names):
         if settings.kind != SETTINGS:
             continue
         count = data[settings.start + 8]
-        # The names of the settings, then their types, both the other way round from the rest of the file.
-        texts = struct.unpack_from(f"<{2 * count}I", data, settings.start + 16 + 4 * count)
+        # The settings' names, a text that is always empty, and their types, in the byte order of a PC.
+        texts = struct.unpack_from(f"<{3 * count}I", data, settings.start + 16 + 4 * count)
         values = struct.unpack_from(f">{count}I", data, part.start + 16)
         material = re.sub(r"_Clone_\d+$", "", names.get(i + 1, ""))
-        for name, kind, value in zip(texts, texts[count:], values):
+        for name, kind, value in zip(texts, texts[2 * count:], values):
             if _text(data, kind).startswith("sampler"):
                 found.setdefault(struct.unpack_from(">I", data, value)[0], set()).add((material, _text(data, name)))
     return found
@@ -175,13 +175,17 @@ def _replace(data, index, new, levels):
     if sum(part.kind == TEXTURE and _described(data, part)[0] == pixels for part in parts) > 1:
         raise ImageError("shared pixels")
     after = [i for i, part in enumerate(parts) if part.kind == PIXELS and part.start > old.start]
+    end = old.start + old.size
+    follows = min((parts[i].start for i in after), default=end)
     # Whatever follows moves by whole steps, so all of it still starts where the graphics chip needs it to.
-    room = -(len(fresh) - old.size) % STEP if after else 0
-    moved = len(fresh) + room - old.size
+    room = follows - end
+    if after and len(fresh) != old.size:
+        room = (follows - old.start - len(fresh)) % STEP
+    moved = old.start + len(fresh) + room - follows
     if len(data) + moved > archives.MAX_SIZE:
         raise ImageError("That would make the file larger than 64 MB. Use a smaller DDS.")
     start = base + old.start
-    out = bytearray(data[:start] + fresh + bytes(room) + data[start + old.size:])
+    out = bytearray(data[:start] + fresh + bytes(room) + data[base + follows:])
     _describe(out, texture.start, new, len(levels))
     struct.pack_into(">I", out, table + pixels * 24 + 8, len(fresh))
     for i in after:
