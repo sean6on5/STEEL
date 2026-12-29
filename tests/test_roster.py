@@ -61,7 +61,7 @@ class RosterTest(unittest.TestCase):
         self.assertEqual(self.roster.team_gear(1), {})
 
     def test_goalie_gear_names(self):
-        lists = self.roster._worn_lists({"pads": [22, 79, 80, 81]}, {"pads": {80: "VAUGHN", 81: "koho", 5: "Not in the game"}})
+        lists = self.roster._worn_lists({"pads": [22, 79, 80, 81]}, {"pads": {80: "VAUGHN", 81: "koho", 5: "Not in the game"}}, {})
         self.assertEqual([(o["value"], o["label"]) for o in lists["goaliePads"]],
                          [(81, "koho (#81)"), (80, "VAUGHN (#80)"), (22, "#22"), (79, "#79")])
         self.assertEqual([o.get("brand") for o in lists["goaliePads"]], ["koho", "Vaughn", None, None])

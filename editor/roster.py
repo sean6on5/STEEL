@@ -279,9 +279,7 @@ class Roster:
             "lists": {**{name: self._with_new(gear.items(name), pictures.get(form.WORN_PICTURES.get(name))) for name in (
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},
-                      **self._team_lists(), **self._worn_lists(
-                          pictures, game.gear_names() if game else {},
-                          {name: gear.items(name) for name in set(form.WORN_NAMES.values())})},
+                      **self._team_lists(), **self._worn_lists(pictures, game.gear_names() if game else {})},
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
             "models": models.available(),
@@ -331,6 +329,8 @@ class Roster:
     def _worn_lists(self, pictures, names, own=None):
         """Goalie gear by name, then what has none by number, with how many goalies wear it and one of them as a hint.
         `names` are the game's, and `own` the lists in csv, which go first."""
+        if own is None:
+            own = {name: gear.items(name) for name in set(form.WORN_NAMES.values())}
         rows = [(pid, r) for pid, r in self._gear[True].items() if pid in self._bios]
         best = {pid: self._overall(self._goalies.get(pid), 4) or 0 for pid, _ in rows}
         rows.sort(key=lambda row: -best[row[0]])
@@ -346,7 +346,7 @@ class Roster:
             numbers = set(count) | set(have[name])
             named = {n: {"label": label, "brand": _brand(label)}
                      for n, label in names.get(form.WORN_PICTURES.get(name), {}).items()}
-            named.update((item["value"], item) for item in (own or {}).get(form.WORN_NAMES.get(name), []))
+            named.update((item["value"], item) for item in own.get(form.WORN_NAMES.get(name), []))
             named = {n: item for n, item in named.items() if n in numbers}
             lists[name] = [{**item, "value": n, "label": f"{item['label']} (#{n})"}
                            for n, item in sorted(named.items(), key=lambda pair: (pair[1]["label"].lower(), pair[0]))]
