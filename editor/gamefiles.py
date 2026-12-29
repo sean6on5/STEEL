@@ -343,6 +343,24 @@ class GameFiles:
         masks.write(target, masks.from_dds(dds, name), backup=True)
         return target, bool(loose)
 
+    def write_texture(self, path, change):
+        """Puts a changed texture file into the mod. `change` gets the mod's file, or else the original game's, or None,
+        and returns the new one. Returns (path, whether it replaced one of the mod's)."""
+        root = self.roots.get("mod")
+        if not root:
+            raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
+        file = self._file(path, (".rpsgl",))
+        if not file and self._file(path, (".rx2",)):
+            raise FolderError("Textures can only be imported into a PS3 mod, and these are Xbox 360 files.")
+        try:
+            old = archives.unpack(file[0].read(*file[1:])) if file else None
+        except (OSError, ValueError) as ex:
+            raise FolderError(f"Couldn't read {file[2]}, so nothing was changed.") from ex
+        loose = file and self._is_loose_mod(file)
+        target = file[0].list(file[1])[file[2]] if loose else str(root / f"{path}.rpsgl")
+        masks.write(target, change(old), backup=True)
+        return target, bool(loose)
+
     def _masks(self, paths):
         """The color masks of one item, up to the first that is missing. A mod that brings its own first mask
         may need fewer than the original, whose other masks then belong to different gear."""

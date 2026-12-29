@@ -185,6 +185,29 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, answer["file"]["name"], answer["unsaved"]), (200, "New.db", []))
         self.assertEqual(Path(self.roster).read_bytes(), original)
 
+    def test_import_and_export_an_arena_texture(self):
+        self.assertEqual(self.json("GET", "/api/arena/7")[0], 422)  # no roster open
+        self.post("/api/open", {"path": str(self.roster)})
+        self.assertEqual(self.json("GET", "/api/arena/7")[1]["ready"], False)
+        self.assertEqual(self.json("GET", "/api/arena/99")[0], 404)
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "fe").mkdir()
+            self.post("/api/folder/mod", {"path": folder})
+            picture = Path(folder) / "logo.dds"
+            picture.write_bytes(dds(side=64, copies=7))
+            self.assertFalse(self.post("/api/arena/import/center/11/new", {})[1]["done"])  # cancelled
+            self.picked = str(picture)
+            answer = self.post("/api/arena/import/center/11/new", {})[1]
+            self.assertEqual((answer["file"], answer["replaced"]), ("centerlogo_11_cm.rpsgl", False))
+            self.assertTrue(self.post("/api/arena/import/center/11/1", {})[1]["replaced"])
+            self.assertEqual(self.request("GET", "/picture/arena/center/11/1", token=None)[0], 200)
+            self.assertEqual(self.request("GET", "/picture/arena/center/11/0", token=None)[0], 404)
+            self.assertEqual(self.request("GET", "/picture/arena/other/11/1", token=None)[0], 404)
+            self.picked = str(Path(folder) / "out.dds")
+            self.assertTrue(self.post("/api/arena/export/center/11/1", {})[1]["done"])
+            self.assertEqual(Path(self.picked).read_bytes(), picture.read_bytes())
+            self.assertEqual(self.post("/api/arena/import/other/11/1", {})[0], 404)
+
     def test_import_and_export_a_mask(self):
         mod = self.folder / "mod"
         (mod / "rendering").mkdir(parents=True)

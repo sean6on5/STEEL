@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, career_tool, fhm_import, gear, images, masks, models
+from . import APP_NAME, arenas, career_tool, fhm_import, gear, images, masks, models
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -26,6 +26,7 @@ from .roster import Roster, RosterError
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
+    "/arenas.js": ("arenas.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
@@ -313,6 +314,50 @@ class Editor:
         masks.write(os.path.abspath(path), masks.to_dds(found[0]))
         return {"done": True, "file": os.path.basename(path)}
 
+    # ── Arenas ─────────────────────────────────────────────────────────────
+
+    def arena_textures(self, arena):
+        with self.lock:
+            self.read_game()  # files may have been added since
+            return arenas.page(self.open_roster(), self.game, arena)
+
+    def arena_picture(self, kind, number, index):
+        """(a function that draws it, stamp), or None."""
+        game = self.game
+        stamp = arenas.look(game, kind, number) if kind in arenas.FILES else None
+        return ((lambda: arenas.png(game, kind, number, index)), stamp) if stamp else None
+
+    def import_arena(self, kind, number, index):
+        """Asks for a .dds and puts it in the mod as an arena texture. No index makes a new file."""
+        path = self.picker("open-dds", self.dds_folder, f"Choose the DDS for: {arenas.FILES[kind][1]} {number}")
+        if not path:
+            return {"done": False}
+        self.dds_folder = os.path.dirname(path)
+        try:
+            with open(path, "rb") as f:
+                data = f.read(masks.LARGEST_FILE)
+        except OSError as ex:
+            raise EditError(f"Couldn't read {os.path.basename(path)}: {ex.strerror or ex}.") from ex
+        with self.lock:
+            self.read_game()  # the mod may have changed since
+            try:
+                written, replaced, about = arenas.put(self.game, kind, number, index, data)
+            except images.ImageError as ex:
+                raise EditError(str(ex)) from ex
+            self.read_game()
+        return {"done": True, "file": os.path.basename(written), "replaced": replaced, "note": about}
+
+    def export_arena(self, kind, number, index):
+        """Saves an arena texture as a .dds, where the person wants it."""
+        self.read_game()
+        name, texture = arenas.export(self.game, kind, number, index)
+        path = self.picker("save-dds", self.dds_folder, name)
+        if not path:
+            return {"done": False}
+        self.dds_folder = os.path.dirname(path)
+        masks.write(os.path.abspath(path), masks.to_dds(texture))
+        return {"done": True, "file": os.path.basename(path)}
+
     def open_roster(self):
         if not self.roster:
             raise EditError("No roster is open.")
@@ -542,8 +587,11 @@ def make_server(editor, port=0):
                 self._error(404, "Not found.")
 
         def _picture(self, parts):
+            arena = re.fullmatch(r"arena/([a-z]+)/([0-9]{1,9})/([0-9]{1,9})", "/".join(parts))
             m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
-            if m and m[4]:
+            if arena:
+                found = editor.arena_picture(arena[1], int(arena[2]), int(arena[3]))
+            elif m and m[4]:
                 found = editor.jersey_picture(*m.groups()[1:]) if m[1] == "jersey" else None
             else:
                 found = editor.picture(*m.groups()[:3]) if m else None
@@ -607,6 +655,8 @@ def make_server(editor, port=0):
                 case ["loc"]:
                     with editor.lock:
                         return editor.texts()
+                case ["arena", arena]:
+                    return editor.arena_textures(int(arena))
                 case ["jerseys"]:
                     return editor.all_jerseys()
                 case ["team-gear", team]:
@@ -650,6 +700,10 @@ def make_server(editor, port=0):
                     return {"saved": editor.save_as(), **editor.state()}
                 case ["mask", ("import" | "export") as way, style, paint] if style.isdecimal() and paint.isdecimal():
                     return (editor.import_mask if way == "import" else editor.export_mask)(int(style), int(paint))
+                case ["arena", ("import" | "export") as way, kind, number, index] if kind in arenas.FILES:
+                    if way == "export":
+                        return editor.export_arena(kind, int(number), int(index))
+                    return editor.import_arena(kind, int(number), None if index == "new" else int(index))
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
             with editor.lock:

@@ -247,7 +247,7 @@ const SECTIONS = {
     ],
     filters: () => [],
     matches: () => true,
-    tabs: { "Arena Data": arenaData },
+    tabs: { "Arena Data": arenaData, Textures: arenaTextures },
   },
   loc: LANGUAGE_SECTION,
 };

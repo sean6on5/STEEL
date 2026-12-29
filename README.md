@@ -46,7 +46,7 @@ Countless other modders who surely contributed in some way, I just didn’t dire
 
 ## New editor (in progress)
 
-An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and teams can be edited, and players can change teams. Arenas can only be looked at so far.
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and teams can be edited, and players can change teams. Arenas can have their textures replaced.
 
 - Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
@@ -54,7 +54,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
-**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import and texts you change go into your mod.
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks and textures you import and texts you change go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
@@ -105,6 +105,12 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The .dds has to be 512 × 512, DXT1 (BC1), with mipmaps, like the game's own.
 - Importing writes `rendering/goaliehelmet/goaliehelmet_[style]_[paint]_cm.rpsgl` in your mod folder. If your mod has that file, it's replaced, and the first one is kept beside it as a `.bak` file. If not, it's created. The original game is never changed.
 - For a paint that doesn't exist yet, choose Other number… in the Mask Paint list first.
+
+**Arena textures (PS3).** The Textures tab of an arena shows everything drawn on it, with Import and Export for each picture.
+- The building, scoreboard screens and ice from above go by the arena's Art ID, and the center line by its Center Line. The center logo and championship banner go by the home team's Art ID, and the tunnel and spotlight by the numbers on its Team Data tab. If other arenas or teams use the same file, the tab says so.
+- The .dds can have another size or format than the old one: DXT1, DXT3 or DXT5 (BC1, BC2 or BC3), with sides that are powers of two up to 4096, and all mipmaps.
+- Importing changes the file in your mod folder, and the first one is kept beside it as a `.bak` file. If your mod doesn't have the file, it gets a changed copy of the original game's. The original game is never changed.
+- `editor/rpsgl.py` reads and changes the files. A building has about 40 textures and its 3D model in one file. The labels come from the names of the model's materials.
 
 **Skater gear in 3D.** The Equipment tab of a skater shows the helmet, gloves, skates and stick.
 - The models go in `equipment models/player`: `glove_0.rx2`, `playerskate_2.rx2`, `playerstick_0_2.rx2`, and one for each helmet, such as `helmet_6_2.rx2`. The right-handed stick, the stick tape, the tongues and laces of the skates, the visors and the chin straps come from the game folders.

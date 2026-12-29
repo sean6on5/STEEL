@@ -25,7 +25,7 @@ def main():
     elif mode == "open-dds":
         path = filedialog.askopenfilename(title=name, **{**options, "filetypes": DDS})
     elif mode == "save-dds":
-        path = filedialog.asksaveasfilename(title="Export mask as", initialfile=name, defaultextension=".dds",
+        path = filedialog.asksaveasfilename(title="Export DDS as", initialfile=name, defaultextension=".dds",
                                             **{**options, "filetypes": DDS})
     elif mode == "folder":
         path = filedialog.askdirectory(title=name, parent=root, initialdir=start or None, mustexist=True)

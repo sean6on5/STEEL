@@ -331,3 +331,18 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .form.one > .warn { grid-column: 1 / -1; }
 .jersey-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .jersey-name input { flex: 0 1 220px; }
+
+.arena-textures { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; margin: 8px 0 16px; }
+.arena-texture { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.arena-texture .shown {
+  display: grid; place-items: center; height: 160px; padding: 4px; border: 1px solid var(--edge);
+  background: repeating-conic-gradient(#8a8a8a 0 25%, #a2a2a2 0 50%) 0 0 / 16px 16px;
+}
+.arena-texture img { max-width: 100%; max-height: 150px; }
+.arena-texture span { color: var(--quiet); font-size: 12px; }
+.arena-texture .uses { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arena-texture .row-buttons { margin-top: 4px; }
+.page details > summary { padding: 4px 0; cursor: pointer; }
+.page > .hint { margin: 4px 0 0; color: var(--quiet); }
+.page > .hint.warn { width: fit-content; padding: 4px 8px; color: var(--text); background: #fff4ce; }
+.page > h3:not(:first-child) { margin-top: 24px; }
