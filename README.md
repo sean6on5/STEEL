@@ -71,11 +71,12 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Team data.** The Team Data tab of a team changes its names, arena, colors, league, rivals and the numbers the game uses for its art, audio, tunnel and spotlight.
 - The game's menus take the names of teams from the language file, by the art abbreviation. Those are in their own box there. Match to the team name fills them in from the name, city and abbreviation, after showing you what changes.
 
-**Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has its menu picture, jersey, pants, socks, helmet logo, and numbers and letters. More textures has the rest, such as folds and shine.
+**Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
 - Import DDS… puts a `.dds` in your mod folder. If your mod has that file, only that texture in it is replaced, and the first time the old file is kept beside it as a `.bak`. If not, your mod gets a copy of the original game's file with the new texture in it. The original game's files are never changed.
 - Logos and menu pictures have to keep their size. They can be 32-bit, 24-bit or DXT, and are stored as 32-bit.
 - The other textures can be any size with the same shape, up to 4096, such as 2048 × 2048 for a jersey. They need the format shown under them and mipmaps.
 - If neither game has a file for a jersey's numbers yet, importing makes one from the closest jersey. The other textures in it are still that jersey's until you import those too.
+- Copy from another uniform… replaces one of those files with the one from another of the team's uniforms, with every texture in it.
 - PS3 only.
 
 **Jerseys.** The Jerseys tab has a team's jerseys in the game's order, with the game's own pictures. A jersey is `jersey_[cut]_[art ID]_[variant]` in the game files.

@@ -336,6 +336,18 @@ class Editor:
             raise EditError(str(ex)) from ex
         return self.export_dds(data, name)
 
+    def copy_art(self, key, source, numbers):
+        """Copies a whole file of a logo or uniform from another one."""
+        with self.lock:
+            self.read_game()  # the mod may have changed since
+            try:
+                path, replaced = teamart.copy(self.game, key, source, numbers)
+            except images.ImageError as ex:
+                raise EditError(str(ex)) from ex
+            finally:
+                self.read_game()
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced}
+
     def art_picture(self, key, numbers):
         game = self.game
         stamp = teamart.stamp(game, key, numbers)
@@ -733,6 +745,8 @@ def make_server(editor, port=0):
                 case ["art", ("import" | "export") as way, key, numbers] if re.fullmatch(NUMBERS, numbers):
                     work = editor.import_art if way == "import" else editor.export_art
                     return work(key, [int(n) for n in numbers.split("_")])
+                case ["art", "copy", key, numbers] if re.fullmatch(NUMBERS, numbers) and re.fullmatch(NUMBERS, body["from"]):
+                    return editor.copy_art(key, *([int(n) for n in one.split("_")] for one in (body["from"], numbers)))
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
             with editor.lock:
