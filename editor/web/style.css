@@ -266,3 +266,15 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 @media (max-width: 640px) {
   .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; }
 }
+
+.deal { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 1px; }
+.deal-sides { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.deal-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--edge); }
+.deal-side .filters select { flex: 1 1 260px; }
+.deal-side td input { display: block; margin: auto; }
+.deal-footer { flex: none; max-height: 40%; overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.deal-now, .deal-log { padding: 8px; background: var(--panel); border: 1px solid var(--edge); }
+.deal-footer p { margin: 0 0 8px; }
+.deal-log h3 { margin: 0; }
+.deal-log ul { max-height: 108px; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
+.deal-log li { padding: 2px 0; }

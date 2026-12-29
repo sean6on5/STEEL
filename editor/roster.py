@@ -11,6 +11,7 @@ from .dbfile import DbFile
 from .gamefiles import GEAR_KEYS
 from .overall import estimate
 from .player_form import EditError
+from .transactions import Transactions
 
 MOST_OWNERS = 3  # a mask paint that more teams have belongs to none of them
 
@@ -104,6 +105,7 @@ class Roster:
         self.leagues, self.teams = self._read_teams()
         self.memberships = self._read_memberships()
         self.players, self.empty_slots = self._read_players()
+        self.transactions = Transactions(self)
 
     def _records(self, table):
         return self.db.get_table(table).records
@@ -543,6 +545,29 @@ class Roster:
     def _roster_rows(self, pid):
         lookup = self._index_to_player()
         return [r for r in self._records(f.ROSTERS) if lookup.get(r.get_int("XSWT")) == pid]
+
+    def indexes(self):
+        """{player: their number in Player Index}, which the rosters and free agents use."""
+        return {player: index for index, player in self._index_to_player().items()}
+
+    def places(self):
+        """{(player, team): their row in Rosters And Lines}"""
+        lookup = self._index_to_player()
+        return {(lookup.get(r.get_int("XSWT")), r.get_int("dXSB")): r for r in self._records(f.ROSTERS)}
+
+    def is_free(self, pid):
+        return pid in self._free_agents
+
+    def style_of(self, pid):
+        skill = self._record(pid, form.AI[self.is_goalie(pid)])
+        return skill.get_int("QgFs") if skill else None
+
+    def moved(self, pids):
+        """Brings the lists up to date after players changed teams."""
+        lookup = self._index_to_player()
+        self._free_agents = {lookup.get(r.get_int("XSWT")) for r in self._records(f.FREE_AGENTS)}
+        self.players = [self._player(p["id"]) if p["id"] in pids else p for p in self.players]
+        self.memberships = self._read_memberships()
 
     # ── Numbers and captains ───────────────────────────────────────────────
 

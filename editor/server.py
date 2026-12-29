@@ -32,6 +32,7 @@ STATIC = {
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
+    "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 MAX_BODY = 1024 * 1024
@@ -520,6 +521,8 @@ def make_server(editor, port=0):
                     return editor.open_roster().schema(editor.game)
                 case ["player", number]:
                     return editor.open_roster().player(int(number))
+                case ["transactions"]:
+                    return editor.open_roster().transactions.state()
                 case ["team-gear", team]:
                     return editor.open_roster().team_gear(int(team))
                 case ["lines", team]:
@@ -569,6 +572,12 @@ def make_server(editor, port=0):
                         answer = editor.open_roster().edit(int(number), body["changes"])
                     case ["team", team, "player", number]:
                         answer = editor.open_roster().set_member(int(team), int(number), body)
+                    case ["transactions"]:
+                        editor.open_roster().transactions.make(body["moves"])
+                        answer = editor.open_roster().transactions.state()
+                    case ["transactions", "undo"]:
+                        editor.open_roster().transactions.undo()
+                        answer = editor.open_roster().transactions.state()
                     case ["lines", team]:
                         answer = editor.open_roster().set_lines(int(team), body.get("spots"), body.get("dressed"))
                     case ["lines", team, "fill"]:
