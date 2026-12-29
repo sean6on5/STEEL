@@ -288,7 +288,7 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 
 .jerseys > * + * { margin-top: 8px; }
 .jersey { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px; border: 1px solid var(--edge); }
-.jersey-picture { display: grid; place-items: center; min-height: 120px; background: var(--window); }
+.jersey-picture { align-self: start; display: grid; place-items: center; min-height: 120px; background: var(--window); }
 .jersey-picture img { display: block; max-width: 96px; max-height: 132px; }
 .jersey .blank { color: var(--quiet); font-size: 12px; }
 .jersey-body { display: grid; gap: 8px; align-content: start; }
@@ -331,3 +331,10 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .form.one > .warn { grid-column: 1 / -1; }
 .jersey-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .jersey-name input { flex: 0 1 220px; }
+.art summary { cursor: pointer; }
+.art-box { padding-top: 8px; }
+.art-box details { margin-top: 8px; }
+.art-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+.art-tile { display: grid; gap: 4px; align-content: start; padding: 8px; border: 1px solid var(--edge); }
+.art-picture { display: grid; place-items: center; height: 128px; background: repeating-conic-gradient(#777 0 25%, #999 0 50%) 0 0 / 16px 16px; }
+.art-picture img { display: block; max-width: 100%; max-height: 128px; }
