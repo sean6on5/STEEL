@@ -226,10 +226,8 @@ def renamed(data, change):
     base, = struct.unpack_from(">I", data, 0x44)
     (at,) = [i for i, part in enumerate(parts) if part.kind == NAMES]
     names = parts[at]
-    # Only files with nothing but textures have the names right before the list. The size of the names isn't checked, as
-    # some tools that rename textures leave the old one.
-    if any(part.kind not in (PIXELS, TEXTURE, NAMES) or part.kind == TEXTURE and part.start > names.start
-           for part in parts) or names.start > table:
+    # Only files with nothing but textures have the names right before the list.
+    if any(part.kind not in (PIXELS, TEXTURE, NAMES) for part in parts) or -(-(names.start + names.size) // 4) * 4 != table:
         raise ImageError("has more than textures in it")
     amount, = struct.unpack_from(">I", data, names.start)
     records = names.start + 8
