@@ -195,7 +195,9 @@ function artBox(page, what, numbers, title) {
         return el("section", { class: "art-group", "aria-label": title }, el("div", { class: "row-buttons" },
           el("strong", {}, title), el("span", { class: "quiet" }, some[0].file),
           el("button", { type: "button", "aria-label": `Copy ${title.toLowerCase()} from another uniform`, "data-focus": `art:${id}:${some[0].key}:copy`,
-            onclick: () => copyPiece(page, numbers, some[0], title) }, "Copy from another uniform…")), tiles(some));
+            onclick: () => copyPiece(page, numbers, some[0], title) }, "Copy from another uniform…"),
+          some[0].key === "uniformplaces" && some[0].importable && el("button", { type: "button", "data-focus": `art:${id}:places:edit`,
+            onclick: () => editNameMap(page, numbers) }, "Edit by dragging…")), tiles(some));
       }));
     } catch (error) {
       showProblem(error);

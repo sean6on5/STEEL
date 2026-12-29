@@ -12,6 +12,8 @@ from editor.settings import Settings
 from tests.make_roster import write_career_file, write_roster
 from tests.test_gamefiles import card, language
 from tests.test_masks import PATH, dds
+from tests.test_namemaps import drawn
+from tests.test_namemaps import file as name_map
 
 
 class ServerTest(unittest.TestCase):
@@ -54,6 +56,24 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.json("GET", "/api/player/999")[0], 422)
         self.assertEqual(self.json("GET", "/api/player/x")[0], 400)
         self.assertEqual(Settings(self.settings_path).recent(), [self.roster])
+
+    def test_name_maps(self):
+        for part in ("mod", "original"):
+            (self.folder / part / "rendering/jersey").mkdir(parents=True)
+            self.assertEqual(self.post(f"/api/folder/{part}", {"path": str(self.folder / part)})[0], 200)
+        self.assertEqual(self.json("GET", "/api/name-map/1_4_0")[0], 422)
+        self.assertEqual(self.json("GET", "/api/name-map/4")[0], 404)
+        (self.folder / "original/rendering/jersey/name_1_4_0_cm.rpsgl").write_bytes(
+            name_map("name_1_4_0_cm", drawn(64, (1, 20, 4, 24, 12))))
+        status, page = self.json("GET", "/api/name-map/1_4_0")
+        self.assertEqual((status, len(page["areas"]), page["jersey"], page["letters"]), (200, 1, False, {}))
+        area = {"kind": 1, "x": 0, "y": 0, "w": 24, "h": 12, "shape": None}
+        self.assertEqual(self.post("/api/name-map/1_4_0", {"stamp": page["stamp"], "areas": [{**area, "x": 50}]})[0], 400)
+        self.assertEqual(self.post("/api/name-map/1_4_0", {"stamp": page["stamp"], "areas": [area]}),
+                         (200, {"file": "name_1_4_0_cm.rpsgl", "replaced": False}))
+        self.assertEqual(self.json("GET", "/api/name-map/1_4_0")[1]["areas"][0]["x"], 0)
+        self.assertEqual(self.post("/api/name-map/1_4_0", {"stamp": page["stamp"], "areas": []})[0], 422)
+        self.assertEqual(self.request("GET", "/picture/largeuniformplaces/1_4_0")[0], 200)
 
     def test_lines(self):
         self.post("/api/open", {"path": self.roster})

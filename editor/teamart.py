@@ -111,12 +111,12 @@ def stamp(game, key, numbers):
         return None
 
 
-def png(game, key, numbers):
+def png(game, key, numbers, widest=256):
     slot = find(key, numbers)
     source = game.texture_file(slot.path.format(*numbers))
     data = source and game.bytes_of(source[1])
     try:
-        picture = data and _read(slot, data, 256)
+        picture = data and _read(slot, data, widest)
         return images.png(images.rows(picture, alpha=slot.see_through)) if picture else None
     except ImageError:
         return None
