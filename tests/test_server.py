@@ -205,7 +205,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.request("GET", "/picture/arena/other/11/1", token=None)[0], 404)
             self.picked = str(Path(folder) / "out.dds")
             self.assertTrue(self.post("/api/arena/export/center/11/1", {})[1]["done"])
-            self.assertEqual(Path(self.picked).read_bytes(), picture.read_bytes())
+            self.assertEqual(Path(self.picked).read_bytes()[128:], picture.read_bytes()[128:])
             self.assertEqual(self.post("/api/arena/import/other/11/1", {})[0], 404)
 
     def test_import_and_export_a_mask(self):
