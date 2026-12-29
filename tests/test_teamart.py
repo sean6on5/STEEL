@@ -90,6 +90,17 @@ class TeamArtTest(unittest.TestCase):
             with self.assertRaises(ImageError):
                 teamart.copy(self.game(), "uniformhelmet", source, [1, 4, 11])
 
+    def test_copies_files_with_an_old_size_for_the_names(self):
+        path = self.original / "rendering/logo/texlib_4_1_0.rpsgl"
+        good = path.read_bytes()
+        data = bytearray(good)
+        names = struct.unpack_from(">I", data, 0x30)[0] + 2 * 24 + 8
+        struct.pack_into(">I", data, names, struct.unpack_from(">I", data, names)[0] - 9)
+        path.write_bytes(data)
+        self.assertEqual(rpsgl.renamed(bytes(data), lambda name: name), good)
+        copied = Path(teamart.copy(self.game(), "uniformhelmet", [1, 4, 0], [1, 5, 0])[0]).read_bytes()
+        self.assertEqual(copied, rpsgl.single("logo_5_1_0_0", packed("DXT5", 16, 8)))
+
     def test_wrong_pictures_change_nothing(self):
         for key, numbers, new, reason in (
                 ("uniformsocks", [1, 4, 0], packed("DXT1", 16, 16), "shape"), ("uniformsocks", [1, 4, 0], packed("DXT5", 16, 8), "BC1"),
