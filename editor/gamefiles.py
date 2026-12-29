@@ -1,7 +1,7 @@
 """Finds pictures and names in the game's own files: the person's mod first, then the original game.
 
-Only mask paints and the language file are ever written, and only to the mod's folder. Each folder can be a USRDIR folder or the folder around it, from the PS3 or
-Xbox 360 game, with its files loose, still in .big archives, or both.
+Only textures the person imports and the language file are ever written, and only to the mod's folder. Each folder can be
+a USRDIR folder or the folder around it, from the PS3 or Xbox 360 game, with its files loose, still in .big archives, or both.
 """
 
 import os
@@ -322,44 +322,48 @@ class GameFiles:
     def write_mask(self, style, paint, dds):
         """Puts a .dds picture into the mod as a mask paint. It replaces the mod's own file, or becomes a new one, and
         the original game's file is left alone. Returns (path, whether it replaced one)."""
-        root = self.roots.get("mod")
-        if not root:
-            raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
         if style in SAME_PAINT:
             raise FolderError("Goalies with this style wear no mask, so it has no paint.")
         path = MASK.format(style, paint)
+        return self.write_texture(path, lambda old: masks.from_dds(dds, path.rpartition("/")[2]))
+
+    def write_texture(self, path, change):
+        """Puts a changed file into the mod. `path` has no ending. `change` gets the mod's file, or else the original
+        game's, or None if neither has it, and returns the new one. The mod's own file is replaced and kept as a .bak
+        file the first time, and the original game's is left alone. Returns (path, whether it replaced one)."""
+        root = self.roots.get("mod")
+        if not root:
+            raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
         folder, _, name = path.rpartition("/")
-        # Mods without masks can still be told apart by the original game's.
+        menu = path.startswith("fe/")
+        ending = ".big" if menu else ".rpsgl"
+        # Mods without files of this sort can still be told apart by the original game's.
         for kind in KINDS:
             endings = {ending for which, place in self.places if which == kind
                        for file in place.list(folder) for ending in TEXTURES if file.endswith(ending)}
             if endings:
                 if ".rpsgl" not in endings:
-                    raise FolderError("Masks can only be imported into a PS3 mod, and these are Xbox 360 files.")
+                    raise FolderError("Textures can only be imported into a PS3 mod, and these are Xbox 360 files.")
                 break
-        file = self._file(path, (".rpsgl",), "mod")
+        file = self._file(path, (ending,), "mod")
         loose = file and isinstance(file[0], _Loose)
-        target = file[0].list(folder)[file[2]] if loose else str(root / folder / f"{name}.rpsgl")
-        masks.write(target, masks.from_dds(dds, name), backup=True)
-        return target, bool(loose)
-
-    def write_texture(self, path, change):
-        """Puts a changed texture file into the mod. `change` gets the mod's file, or else the original game's, or None,
-        and returns the new one. Returns (path, whether it replaced one of the mod's)."""
-        root = self.roots.get("mod")
-        if not root:
-            raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
-        file = self._file(path, (".rpsgl",))
-        if not file and self._file(path, (".rx2",)):
-            raise FolderError("Textures can only be imported into a PS3 mod, and these are Xbox 360 files.")
-        try:
-            old = archives.unpack(file[0].read(*file[1:])) if file else None
-        except (OSError, ValueError) as ex:
-            raise FolderError(f"Couldn't read {file[2]}, so nothing was changed.") from ex
-        loose = file and self._is_loose_mod(file)
-        target = file[0].list(file[1])[file[2]] if loose else str(root / f"{path}.rpsgl")
+        target = file[0].list(folder)[file[2]] if loose else str(root / folder / f"{name}{ending}")
+        source = file or self._file(path, (ending,))
+        old = source and self.bytes_of(source)
+        if source and old is None:
+            raise FolderError(f"{name}{ending} couldn't be read, so nothing was changed.")
         masks.write(target, change(old), backup=True)
         return target, bool(loose)
+
+    def texture_file(self, path):
+        """(which game it's from, the file) for a path without its ending, or None. PS3 files only."""
+        file = self._file(path, (".big" if path.startswith("fe/") else ".rpsgl",))
+        return (next(kind for kind, place in self.places if place is file[0]), file) if file else None
+
+    def numbers(self, pattern):
+        """The numbers of all the PS3 files with a path like this one, which has a {} for each number."""
+        ending = ".big" if pattern.startswith("fe/") else ".rpsgl"
+        return set().union(*(self._numbers(place, pattern, (ending,)) for _, place in self.places))
 
     def _masks(self, paths):
         """The color masks of one item, up to the first that is missing. A mod that brings its own first mask
@@ -382,7 +386,7 @@ class GameFiles:
         """The model of a part, such as the tape on a stick, as the game stores it, or None."""
         fits = kind in PARTS and PARTS[kind].count("{}") == len(which)
         file = self._file(PARTS[kind].format(*which), TEXTURES) if fits else None
-        return self._bytes(file) if file else None
+        return self.bytes_of(file) if file else None
 
     def layers(self, kind, number, side=0):
         """The details and then the color masks of gear, for its 3D model, or None. `side` is the hand of a blocker
@@ -426,12 +430,13 @@ class GameFiles:
             return False
         for path in (part.format(number, 0) for part in DYED[kind]):
             mod, original = (self._file(path, TEXTURES, which) for which in ("mod", "original"))
-            if mod and self._bytes(mod) != (original and self._bytes(original)):
+            if mod and self.bytes_of(mod) != (original and self.bytes_of(original)):
                 return True
         return False
 
     @staticmethod
-    def _bytes(file):
+    def bytes_of(file):
+        """What is in a file, without its compression, or None if it can't be read."""
         place, folder, name = file
         try:
             return archives.unpack(place.read(folder, name))

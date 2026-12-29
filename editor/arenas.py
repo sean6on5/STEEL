@@ -199,7 +199,7 @@ def _sibling(game, kind):
     shape = re.compile(re.escape(name).replace(r"\{\}", r"\d+") + re.escape(PS3[0]))
     for _, place in reversed(game.places):
         for file in sorted(filter(shape.fullmatch, place.list(folder))):
-            data = game._bytes((place, folder, file))
+            data = game.bytes_of((place, folder, file))
             if data and data[:7] == rpsgl.MAGIC:
                 return data
     return None
