@@ -489,9 +489,9 @@ const EQUIPMENT = {
   goalie: { pads: "pads", blocker: "blocker", trapper: "trapper", goalieStick: "goaliestick", tape: 0, maskStyle: 0, mask: "mask", tuck: 0, neck: 0 },
 };
 
-function skaterEquipment(page, items) {
-  const filtered = ["stick", "skates", "gloves", "helmet"].filter((key) => items.includes(key));
-  const all = filtered.flatMap((key) => listOf(about(page, key)));
+/** The filters for the lists of gear, and `narrow`, which is for a list's `options`. */
+function gearFilters(page, keys) {
+  const all = keys.flatMap((key) => listOf(about(page, key)));
   const decades = [...new Set(all.filter((o) => o.from).flatMap((o) =>
     Array.from({ length: Math.floor(o.to / 10) - Math.floor(o.from / 10) + 1 }, (_, i) => (Math.floor(o.from / 10) + i) * 10)))].sort((a, b) => a - b);
   const brands = [...new Set(all.map((o) => o.brand).filter((b) => b && b !== "None"))].sort(collator.compare);
@@ -500,22 +500,28 @@ function skaterEquipment(page, items) {
       el("option", { value: "" }, first), options.map(([value, label]) => el("option", { value }, label)));
     select.value = gearFilter[name];
     if (select.value !== gearFilter[name]) select.value = gearFilter[name] = "";
-    return select;
+    return options.length > 0 && select;
   };
   const narrow = (list) => list.filter((o) =>
     (!gearFilter.era || !o.from || (o.from < Number(gearFilter.era) + 10 && o.to >= Number(gearFilter.era)))
     && (!gearFilter.brand || o.brand === gearFilter.brand));
+  return { narrow, node: [pick("era", "All eras", decades.map((d) => [String(d), `${d}s`])), pick("brand", "All brands", brands.map((b) => [b, b]))] };
+}
+
+function skaterEquipment(page, items) {
+  const filtered = ["stick", "skates", "gloves", "helmet"].filter((key) => items.includes(key));
+  const { narrow, node: filters } = gearFilters(page, filtered);
   const line = (key) => [about(page, key).label, control(page, key, filtered.includes(key) ? { options: narrow } : {})];
   const some = (keys) => fieldsOf(page, keys.filter((key) => items.includes(key)).map(line));
+  const [first, second, rest] = [["stick", "tape"], ["skates", "tongue"], ["gloves", "tuck", "helmet", "pants", "visor", "tint"]];
   const shown = skaterPreview(page, views.players.row.team || db.team.get(db.player.get(page.id).team));
   return [
-    el("div", { class: "row-buttons top" },
-      pick("era", "All eras", decades.map((d) => [String(d), `${d}s`])), pick("brand", "All brands", brands.map((b) => [b, b])),
-      copyButtons(page, items.map((key) => [key, about(page, key).label]))),
-    some(["stick", "tape"]), preview(page, "stick", "stick"),
-    some(["skates", "tongue"]), preview(page, "skates", "skate"),
-    some(["gloves", "tuck", "helmet", "pants", "visor", "tint"]), gearPictures(page, "skater", items),
-    shown && box("3D preview", shown.node),
+    el("div", { class: "row-buttons top" }, filters, copyButtons(page, items.map((key) => [key, about(page, key).label]))),
+    // Without the models, the flat pictures are the next best thing.
+    shown ? [some([...first, ...second, ...rest]), shown.node] : [
+      some(first), preview(page, "stick", "stick"),
+      some(second), preview(page, "skates", "skate"),
+      some(rest), gearPictures(page, "skater", items)],
   ];
 }
 
@@ -598,7 +604,10 @@ function goalieEquipment(page, items) {
     const fits = all.filter((o) => (schema.pictures.mask || []).includes(`${valueOf(page, "maskStyle")}_${o.value}`));
     return fits.length ? fits : [...all];
   };
-  const line = (key) => [about(page, key).label, control(page, key, key === "mask" ? { options: paints } : {})];
+  const filtered = ["pads", "blocker", "trapper", "goalieStick"].filter((key) => items.includes(key));
+  const { narrow, node: filters } = gearFilters(page, filtered);
+  const options = (key) => key === "mask" ? { options: paints } : filtered.includes(key) ? { options: narrow } : {};
+  const line = (key) => [about(page, key).label, control(page, key, options(key))];
   const copyable = [...items, "customColors", "customStick", "keepGear", "keepStick"]
     .filter((key) => about(page, key)).map((key) => [key, about(page, key).label]);
   const flags = (keys) => el("div", { class: "row-buttons" }, keys.map((key) => control(page, key)));
@@ -606,8 +615,8 @@ function goalieEquipment(page, items) {
   const parts = Object.entries(PARTS).filter(([part]) => valueOf(page, `color:${part}:0`) !== undefined);
   const chosen = chosenZone(page, parts);
   return [
-    el("div", { class: "row-buttons top" }, copyButtons(page, [...copyable, ["colors", "Colors"]])),
-    fieldsOf(page, items.filter((key) => key !== "neck").map(line)), gearPictures(page, "goalie", items),
+    el("div", { class: "row-buttons top" }, filters, copyButtons(page, [...copyable, ["colors", "Colors"]])),
+    fieldsOf(page, items.filter((key) => key !== "neck").map(line)), gearPictures(page, "goalie", shown ? ["mask"].filter((key) => items.includes(key)) : items),
     flags(["neck", "keepGear", "keepStick"]),
     box("Colors", flags(["customColors", "customStick"]), shown?.node,
       el("div", { class: "groups" }, parts.map(([part, title]) => el("div", { class: "zones" }, el("h3", {}, title),

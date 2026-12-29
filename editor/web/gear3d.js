@@ -236,14 +236,14 @@ const upright = (seen) => {
   return [c, 0, -s, 0, 1, 0, s, 0, c];
 };
 
-/** Gear in 3D, to turn around with the mouse. Null if there are no models for it.
+/** Gear in 3D, to turn around with the mouse. Null if there are no models for it, or this window can't draw it.
     `parts` has for each part { title, number, pieces }. `number` gives the one that's worn, and `pieces` the models
     it's made of: { model, skin, colors, plain, around, extra, pose, at }. `skin` is where its textures are, and an
     `extra` piece may be missing. `ready` gets what the colors need, if that has to be asked for first. */
 function gearPreview(page, who, parts, { ready, note } = {}) {
   const { canvas } = gear3d;
   const kinds = Object.keys(parts).filter((part) => parts[part].number() !== undefined);
-  if (!kinds.some((part) => schema.models.some((name) => parts[part].models.test(name)))) return null;
+  if (!gear3d.start() || !kinds.some((part) => schema.models.some((name) => parts[part].models.test(name)))) return null;
 
   const missing = el("p", { class: "texture-none", role: "status" });
   const holder = el("div", { class: "gear3d-holder" });

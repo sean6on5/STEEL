@@ -64,6 +64,9 @@ class RosterTest(unittest.TestCase):
         lists = self.roster._worn_lists({"pads": [22, 79, 80, 81]}, {"pads": {80: "VAUGHN", 81: "koho", 5: "Not in the game"}})
         self.assertEqual([(o["value"], o["label"]) for o in lists["goaliePads"]],
                          [(81, "koho (#81)"), (80, "VAUGHN (#80)"), (22, "#22"), (79, "#79")])
+        self.assertEqual([o.get("brand") for o in lists["goaliePads"]], ["koho", "Vaughn", None, None])
+        self.assertEqual([roster._brand(name) for name in ("BRIAN'S G-Netik", "SHER-WOOD T100", "CCM 500", "Bauer Reactor")],
+                         ["Brian's", "Sher-Wood", "CCM", "Bauer"])
 
     def test_leagues_made_from_nhl_teams(self):
         def team(number, group):

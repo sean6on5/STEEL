@@ -65,9 +65,11 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - It needs the game folders for the textures, and the models in `equipment models/goalie`: `goaliepad_0.rx2`, `goaliestick_0_2.rx2`, and `blocker_0_0.rx2`, `blocker_1_0.rx2`, `trapper_0_0.rx2` and `trapper_1_0.rx2` for the left (0) and right (1) hand.
 - Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top. A stick has one `_tm` and three colors.
 - Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
+- The brand filter goes by the first word of each name in `fe/loc/nhl_eng_us.db`. Gear without a name only shows under All brands.
 
 **Skater gear in 3D.** The Equipment tab of a skater shows the helmet, gloves, skates and stick.
 - The models go in `equipment models/player`: `glove_0.rx2`, `playerskate_2.rx2`, `playerstick_0_2.rx2`, and one for each helmet, such as `helmet_6_2.rx2`. The right-handed stick, the stick tape, the tongues and laces of the skates, the visors and the chin straps come from the game folders.
+- Without the models, the tab shows flat pictures instead.
 - Gloves and helmets are in the team's default colors. Those are variant 0 in the Stock Team Equipment table, where gloves are equipment 5 and helmets 8. If a team has no variant 0, its lowest one is used. Rows for one brand are only used if a team has no others.
 
 **What it reads from this folder**

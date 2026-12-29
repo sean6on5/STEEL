@@ -57,6 +57,12 @@ def _color(record, codes):
     return "#" + "".join(f"{record.get_int(code) or 0:02x}" for code in codes)
 
 
+def _brand(name):
+    """The first word of a name in the game's lists, which writes most brands in capitals: VAUGHN V6 is Vaughn."""
+    word = name.split()[0]
+    return word.title().replace("'S", "'s") if len(word) > 3 and word.isupper() else word
+
+
 def _birth_date(bio):
     # Month and day are both stored from 0: Gretzky, January 26, is month 0, day 25.
     try:
@@ -335,7 +341,7 @@ class Roster:
                 example.setdefault(value, self.full_name(pid))
             numbers = set(count) | set(have[name])
             named = {n: label for n, label in names.get(form.WORN_PICTURES.get(name), {}).items() if n in numbers}
-            lists[name] = [{"value": n, "label": f"{label} (#{n})"}
+            lists[name] = [{"value": n, "label": f"{label} (#{n})", "brand": _brand(label)}
                            for n, label in sorted(named.items(), key=lambda item: item[1].lower())]
             lists[name] += [{"value": n, "label": f"#{n}" + (
                 f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
