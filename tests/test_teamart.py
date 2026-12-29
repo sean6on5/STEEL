@@ -101,9 +101,19 @@ class TeamArtTest(unittest.TestCase):
         copied = Path(teamart.copy(self.game(), "uniformhelmet", [1, 4, 0], [1, 5, 0])[0]).read_bytes()
         self.assertEqual(copied, rpsgl.single("logo_5_1_0_0", packed("DXT5", 16, 8)))
 
+    def test_other_formats_become_the_one_of_the_destination(self):
+        for new in (packed("DXT3", 16, 8, 0xAA), images.plain(packed("DXT1", 16, 8, 0xAA))):
+            path = teamart.put(self.game(), "uniformsocks", [1, 4, 0], masks.to_dds(new))[0]
+            data = Path(path).read_bytes()
+            (texture,) = rpsgl.textures(data)
+            self.assertEqual((texture.kind, texture.copies), ("DXT1", 5))
+            self.assertEqual(images.rows(rpsgl.picture(data, texture.index)), images.rows(new, alpha=False))
+            self.assertEqual(teamart.kind(self.game(), "uniformsocks", [1, 4, 0]), "DXT1")
+        self.assertEqual(teamart.kind(self.game(), "logomain", [4]), "BGRA")
+
     def test_wrong_pictures_change_nothing(self):
         for key, numbers, new, reason in (
-                ("uniformsocks", [1, 4, 0], packed("DXT1", 16, 16), "shape"), ("uniformsocks", [1, 4, 0], packed("DXT5", 16, 8), "BC1"),
+                ("uniformsocks", [1, 4, 0], packed("DXT1", 16, 16), "shape"),
                 ("logomain", [4], packed("DXT1", 16, 16), "8 × 8")):
             with self.assertRaisesRegex(ImageError, reason):
                 teamart.put(self.game(), key, numbers, masks.to_dds(new))
