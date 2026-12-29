@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date
 
 from . import fields as f
-from . import gear, models
+from . import gear, lines, models
 from . import player_form as form
 from .dbfile import DbFile
 from .gamefiles import GEAR_KEYS
@@ -291,6 +291,7 @@ class Roster:
             "faces": sorted(gear.faces()),
             "heads": self._real_heads(pictures),
             "slots": {("goalie" if goalie else "skater"): len(self._slots(goalie)) for goalie in (False, True)},
+            "lines": lines.layout(self._line_codes()),
         }
 
     def _team_lists(self):
@@ -540,6 +541,42 @@ class Roster:
     def _roster_rows(self, pid):
         lookup = self._index_to_player()
         return [r for r in self._records(f.ROSTERS) if lookup.get(r.get_int("XSWT")) == pid]
+
+    # ── Lines ──────────────────────────────────────────────────────────────
+
+    def _line_codes(self):
+        return {field.name for field in self.db.get_table(f.ROSTERS).fields}
+
+    def _lines(self, team):
+        if team not in self._team_ids:
+            raise EditError("That team isn't in this roster.")
+        lookup, players = self._index_to_player(), {p["id"]: p for p in self.players}
+        rows = [(r, players[pid]) for r in self._records(f.ROSTERS)
+                if r.get_int("dXSB") == team and (pid := lookup.get(r.get_int("XSWT"))) in players]
+        return lines.Lines(rows, self._line_codes())
+
+    def _store_lines(self, team_lines):
+        if team_lines.store():
+            self.db.dirty = True
+        return team_lines.describe()
+
+    def lines(self, team):
+        """Who is in each spot of a team's lines, and who is dressed."""
+        return self._lines(team).describe()
+
+    def set_lines(self, team, spots=None, dressed=None):
+        """Changes some spots, {code: player or None}, and who is dressed, {player: bool}."""
+        team_lines = self._lines(team)
+        for pid, on in (dressed or {}).items():
+            team_lines.dress(int(pid), bool(on))
+        team_lines.put(spots or {})
+        return self._store_lines(team_lines)
+
+    def fill_lines(self, team, start_over=False):
+        """Fills the empty spots with the best players that fit. `start_over` makes all the lines again."""
+        team_lines = self._lines(team)
+        team_lines.fill(start_over)
+        return self._store_lines(team_lines)
 
     def _refresh(self, pid):
         """Brings the lists up to date after an edit."""

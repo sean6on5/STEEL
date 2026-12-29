@@ -55,6 +55,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.json("GET", "/api/player/x")[0], 400)
         self.assertEqual(Settings(self.settings_path).recent(), [self.roster])
 
+    def test_lines(self):
+        self.post("/api/open", {"path": self.roster})
+        self.assertEqual(self.json("GET", "/api/lines/0")[1]["players"], [100])
+        status, answer = self.post("/api/lines/0", {"spots": {"PKtc": 100}})
+        self.assertEqual((status, answer["spots"]["PKtc"], answer["dressed"], answer["unsaved"]),
+                         (200, 100, [100], ["Roster.db"]))
+        answer = self.post("/api/lines/0", {"dressed": {"100": False}})[1]
+        self.assertEqual((answer["spots"]["PKtc"], answer["dressed"]), (None, []))
+        self.assertEqual(self.post("/api/lines/0/fill", {})[1]["spots"]["PKtc"], 100)
+        self.assertEqual(self.post("/api/lines/0", {"spots": {"PKtc": 300}})[0], 422)
+        self.assertEqual(self.post("/api/lines/0", {"spots": []})[0], 200)
+        self.assertEqual(self.post("/api/lines/0", {"spots": 5})[0], 400)
+        self.assertEqual(self.json("GET", "/api/lines/999")[0], 422)
+
     def test_team_gear(self):
         self.post("/api/open", {"path": self.roster})
         status, answer = self.json("GET", "/api/team-gear/0")

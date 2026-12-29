@@ -30,6 +30,7 @@ STATIC = {
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
+    "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
@@ -521,6 +522,8 @@ def make_server(editor, port=0):
                     return editor.open_roster().player(int(number))
                 case ["team-gear", team]:
                     return editor.open_roster().team_gear(int(team))
+                case ["lines", team]:
+                    return editor.open_roster().lines(int(team))
                 case ["career", number]:
                     return editor.career_of(int(number))
                 case ["career-tool"]:
@@ -564,6 +567,10 @@ def make_server(editor, port=0):
                 match parts:
                     case ["player", number]:
                         answer = editor.open_roster().edit(int(number), body["changes"])
+                    case ["lines", team]:
+                        answer = editor.open_roster().set_lines(int(team), body.get("spots"), body.get("dressed"))
+                    case ["lines", team, "fill"]:
+                        answer = editor.open_roster().fill_lines(int(team), bool(body.get("startOver")))
                     case ["copy"]:
                         answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
                     case ["career", number]:
