@@ -320,3 +320,14 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .mask-picture img { display: block; height: 72px; }
 @media (max-width: 1100px) { .gear-board { grid-template-columns: minmax(0, 1fr); } }
 .team-data > .warn { overflow: hidden; } /* beside the logo, not under it */
+
+.loc-key { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.loc-key + *, fieldset > .form { margin-top: 8px; }
+.loc-change { display: grid; grid-template-columns: 20px minmax(100px, 1fr) minmax(0, 2fr) minmax(0, 2fr); gap: 8px; align-items: center; padding: 4px 0; overflow-wrap: anywhere; }
+.loc-text > * + * { margin-top: 12px; }
+.loc-text textarea { width: 100%; padding: 6px; font: inherit; border: 1px solid var(--edge); resize: vertical; }
+.original-text { margin: 8px 0; white-space: pre-wrap; }
+.form.one { grid-template-columns: 60px minmax(0, 1fr); }
+.form.one > .warn { grid-column: 1 / -1; }
+.jersey-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jersey-name input { flex: 0 1 220px; }

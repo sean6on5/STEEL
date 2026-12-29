@@ -79,10 +79,21 @@ class ServerTest(unittest.TestCase):
         self.post("/api/folder/mod", {"path": str(mod)})
         self.assertEqual(self.json("GET", "/api/schema")[1]["pictures"]["jersey"], ["0_11_4"])
         page = self.json("GET", "/api/team/0")[1]
-        self.assertEqual((page["menus"]["name"], page["jerseyNames"]), ("Oilers of old", {"0_11_4": "Heritage"}))
+        self.assertEqual(page["jerseyNames"], {"0_11_4": "Heritage"})
+        self.assertEqual(page["loc"]["texts"][0], {"key": "NHLTeamName_EDM", "what": "Full name", "of": "NHLTeamName", "text": "Oilers of old"})
+        self.assertEqual((page["loc"]["texts"][1]["text"], page["loc"]["ready"]), (None, True))
         self.assertEqual(self.json("GET", "/api/jerseys")[1]["owners"]["1_400_0"], [1])
         self.assertEqual((self.request("GET", "/picture/jersey/0_11_4")[0], self.request("GET", "/picture/jersey/0_11_5")[0],
                           self.request("GET", "/picture/gloves/0_11_4")[0]), (200, 404, 404))
+
+        status, answer = self.post("/api/team/0/loc", {"changes": {"NHLTeamName_EDM": "Oilers"}})
+        self.assertEqual((status, answer["loc"]["texts"][0]["text"], answer["unsaved"]), (200, "Oilers", ["nhl_eng_us.db"]))
+        self.assertEqual(self.post("/api/loc", {"changes": {"vintage_0_11_4": "Old"}})[1]["texts"], [["VINTAGE_0_11_4", "Old"]])
+        self.assertIn(["NHLTeamName_EDM", "Oilers"], self.json("GET", "/api/loc")[1]["texts"])
+        self.assertEqual(self.post("/api/folder/mod", {"path": ""})[0], 422)  # it would lose the changes
+        self.request("GET", "/", token=None)  # so would reading the folders again
+        self.assertEqual(self.post("/api/save", {})[1]["unsaved"], [])
+        self.assertEqual(self.json("GET", "/api/team/0")[1]["loc"]["texts"][0]["text"], "Oilers")
 
         status, answer = self.post("/api/team/0", {"changes": {"name": "Oilers"}})
         self.assertEqual((status, answer["team"]["name"], answer["unsaved"]), (200, "Oilers", ["Roster.db"]))

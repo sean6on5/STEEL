@@ -144,6 +144,11 @@ class Teams:
             return f"{n}: {known[n]}" if n in known else f"{n} ({hint})"
         return options((n, label(n)) for n in sorted({*members, *known}))
 
+    def sharing_art(self, art):
+        """The teams with an art abbreviation, which also share their names in the game's menus."""
+        same = {r.get_int("vfEq") for r in self._records(f.TEAMS) if (r.get("rbPR") or "").strip().lower() == art.lower()}
+        return [t for t in self.roster.teams if t["id"] in same]
+
     def data(self, team):
         r, bits = self._team(team), self._bits(f.TEAMS)
         values = {key: r.get(field.code).strip() if isinstance(field, Text) else field.show(r.get_int(field.code))

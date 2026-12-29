@@ -249,6 +249,7 @@ const SECTIONS = {
     matches: () => true,
     tabs: { "Arena Data": arenaData },
   },
+  loc: LANGUAGE_SECTION,
 };
 
 /** Sections without a list of their own. Each fills the element with its name. */
@@ -323,6 +324,15 @@ function showSection(name) {
   $("panes").hidden = name in PAGES;
   for (const key in PAGES) $(key).hidden = key !== name;
   if (PAGES[name]) { showStatus(); return PAGES[name].draw($(name)); }
+  if (SECTIONS[name].load && !SECTIONS[name].ready()) {
+    for (const part of ["filters", "list", "detail"]) $(part).replaceChildren();
+    note("Loading…");
+    return queue.then(SECTIONS[name].load).then(() => {
+      const old = views[name];
+      if (old) { applyFilters(name); }
+      if (current === name) showSection(name);
+    });
+  }
   if (!views[name]) {
     views[name] = makeView(name);
     $("filters").replaceChildren(...views[name].controls);
@@ -341,7 +351,8 @@ function showDetail() {
   if (PAGES[current]) return PAGES[current].draw($(current));
   const view = views[current];
   const { tabs } = SECTIONS[current];
-  if (!view.row) return $("detail").replaceChildren(el("div", { class: "page" }));
+  if (!view) return; // still loading
+  if (!view.row) return $("detail").replaceChildren(SECTIONS[current].empty?.() || el("div", { class: "page" }));
   const bar = el("div", { class: "tabs", role: "tablist", "aria-label": "Details" });
   tabBar(bar, Object.keys(tabs).map((label) => [label, label]), view.tab, (label) => { view.tab = label; showDetail(); });
   $("detail").replaceChildren(bar, tabs[view.tab](view.row.item, view.row));
@@ -461,6 +472,7 @@ async function loadRoster() {
   $("game-files").hidden = !state.file; // the start screen has them already
   const [index, lists] = state.file ? await Promise.all([api("/api/index"), api("/api/schema")]) : [];
   db = index ? prepare(index) : null;
+  texts = null;
   handPicked = { picks: new Map(), done: new Map() };
   schema = lists;
   sheet = null;
@@ -491,7 +503,7 @@ function gameFolders(changed = () => {}) {
   let wrong = null; // a folder that was refused
   const draw = () => node.replaceChildren(
     el("p", {}, "Player cards, equipment and league names come from your mod, and from the original game where your mod has none. "
-      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that a mask you import is saved in your mod."),
+      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that masks you import and texts you change are saved in your mod."),
     ...state.folders.map(({ kind, path, problem, found }) => {
       if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
       const input = el("input", { type: "text", id: `folder-${kind}`, spellcheck: "false", placeholder: "No folder chosen",
@@ -534,7 +546,9 @@ $("game-files").addEventListener("click", changeFolders);
 
 /** Gets the lists again, and shows one player, team or arena: the one on screen, or a player that was just added. */
 async function reloadLists(name = current, id = views[name]?.row?.item.id) {
-  if (PAGES[name]) { schema = await api("/api/schema"); await refreshLists(); return showSection(name); }
+  texts = null;
+  delete views.loc;
+  if (PAGES[name] || SECTIONS[name].load) { schema = await api("/api/schema"); await refreshLists(); return showSection(name); }
   const [index, lists] = await Promise.all([api("/api/index"), api("/api/schema")]);
   db = prepare(index);
   schema = lists;

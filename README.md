@@ -54,7 +54,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
-**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import go into your mod.
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import and texts you change go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
@@ -69,7 +69,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The brand filter goes by the Brand column in `csv`, or the first word of a name from `fe/loc/nhl_eng_us.db`. Gear without a brand only shows under All brands.
 
 **Team data.** The Team Data tab of a team changes its names, arena, colors, league, rivals and the numbers the game uses for its art, audio, tunnel and spotlight.
-- The game's menus take the names of teams from `fe/loc/nhl_eng_us.db` in your mod, by the art abbreviation. The editor only reads that file, and tells you when its name is another one.
+- The game's menus take the names of teams from the language file, by the art abbreviation. Those are in their own box there. Match to the team name fills them in from the name, city and abbreviation, after showing you what changes.
 
 **Jerseys.** The Jerseys tab has a team's jerseys in the game's order, with the game's own pictures. A jersey is `jersey_[cut]_[art ID]_[variant]` in the game files.
 - Add jersey lists every jersey in your game files and roster, starting with the team's own art ID and the ones no team uses. Any other can be added by its numbers.
@@ -79,6 +79,11 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The default is for every jersey. Any jersey can get its own colors instead, which start as a copy of what it had.
 - Colors can be for one glove or helmet model only, and players who wear it then keep those when the default changes. The tab lists them, so you can remove them.
 - These are the rows of the Stock Team Equipment table: equipment 5 is gloves and 8 helmets. The variant there is the jersey's variant plus one, the era its cut plus one, and the brand the model's number plus one, with 0 for any. That was worked out from the game's own roster.
+
+**Language (LOC).** This tab lists every text in your mod's `fe/loc/nhl_eng_us.db`. Search looks in both names and texts, and texts that differ from the original game's can be shown on their own and put back.
+- Save writes it with everything else. The first save keeps your old file as `nhl_eng_us.db.bak`. If your mod has no loose file, it gets one, as a copy of the one the game would use. The original game is never changed.
+- Texts can be added, for example for a new art abbreviation or a jersey's own name, `VINTAGE_[cut]_[art ID]_[variant]`. The Jerseys tab has a box for those names too.
+- A text can only have characters that are in the file already. That's all but a few, such as ` and ~.
 
 **Numbers and captains.** The Roster tab of a team changes them for that team only. A player can wear another number on another team. A team has one captain, so choosing a new one gives the old one what the new one had: an A or nothing.
 

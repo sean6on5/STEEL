@@ -30,6 +30,7 @@ STATIC = {
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
+    "/loc.js": ("loc.js", "text/javascript; charset=utf-8"),
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
@@ -74,13 +75,14 @@ class Editor:
         self.dds_folder = ""  # where the last .dds was
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
         self.lock = threading.RLock()
+        self.game = None
         self.read_game()
 
     # ── Files ──────────────────────────────────────────────────────────────
 
     def dirty(self):
         return [db for db in {id(db): db for db in (
-            self.roster and self.roster.db, self.career and self.career.db) if db}.values() if db.dirty]
+            self.roster and self.roster.db, self.career and self.career.db, self.game.loc) if db}.values() if db.dirty]
 
     def open(self, path, discard=False):
         path = os.path.abspath(path)
@@ -89,7 +91,7 @@ class Editor:
                 raise Unsaved("Save your changes first, or open the other roster without them.")
             roster = Roster(path)
             self.roster = roster
-            self.read_game()
+            self.read_game(fresh=True)
             self.career = Career(roster.db) if Career.has_stats(roster.db) else self._load_career(
                 self.settings.career())
             self.settings.add_recent(path)
@@ -161,16 +163,20 @@ class Editor:
 
     # ── Game files ─────────────────────────────────────────────────────────
 
-    def read_game(self):
-        """Looks at the game folders again, as a modder can add files at any time."""
+    def read_game(self, fresh=False):
+        """Looks at the game folders again, as a modder can add files at any time. Changes to the language file that
+        aren't saved are kept, unless it's `fresh`."""
         folders = self.settings.folders()
-        self.game = GameFiles(folders.get("mod"), folders.get("original"))
+        loc = self.game.loc if self.game and not fresh else None
+        self.game = GameFiles(folders.get("mod"), folders.get("original"), loc if loc and loc.dirty else None)
         self.league_names = self.game.leagues()
 
     def set_folder(self, kind, path=None):
         """Remembers a game folder. No path asks for one, and an empty one forgets it."""
         if kind not in KINDS:
             raise LookupError
+        if self.game.loc and self.game.loc.dirty:
+            raise EditError("Save your changes first, then choose another folder.")
         if path is None:
             now = self.settings.folders()
             path = self.picker("folder", now.get(kind) or next(iter(now.values()), str(Path.home())),
@@ -213,7 +219,10 @@ class Editor:
         """Everything on a team's Team Data, Jerseys and Equipment tabs, with the names the game's menus have."""
         teams = self.open_roster().team_data
         page = teams.page(team)
-        page["menus"] = self.game.team_names(page["values"].get("artAbbr"))
+        art = page["values"].get("artAbbr")
+        page["loc"] = {
+            "texts": self.game.team_texts(art), "ready": bool(self.game.loc),
+            "sharing": [t["id"] for t in teams.sharing_art(art) if t["id"] != team] if art else []}
         page["jerseyNames"] = self.game.jersey_names(
             {f"{j['cut']}_{j['art']}_{j['variant']}" for j in page["jerseys"]})
         return page
@@ -223,12 +232,32 @@ class Editor:
         about = self.open_roster().team_data.jersey_owners()
         return {**about, "names": self.game.jersey_names({*about["called"], *self.game.available()["jersey"]})}
 
+    def texts(self):
+        """Every text in the language file: [key, text, the original's text if that's another]."""
+        loc, original = self.game.editable_loc(), self.game.original_loc()
+        stock = {key.lower(): text for key, text in original.all()} if original else {}
+        found = []
+        for key, text in loc.all():
+            was = stock.get(key.lower())
+            found.append([key, text] if was in (None, text) else [key, text, was])
+        return {"path": loc.path, "texts": found, "hasOriginal": bool(original)}
+
+    def edit_texts(self, changes):
+        loc = self.game.editable_loc()
+        loc.edit(changes)
+        self.league_names = self.game.leagues()
+        found = loc.find(changes)
+        return {"texts": [[loc.spelled(key), found[key]] for key in changes],
+                "leagues": self.roster.named_leagues(self.league_names) if self.roster else []}
+
     def edit_team(self, team, what, body):
         roster = self.open_roster()
         teams = roster.team_data
         match what:
             case []:
                 teams.edit(team, body["changes"])
+            case ["loc"]:
+                self.edit_texts(body["changes"])
             case ["jersey"]:
                 teams.add_jersey(team, body["cut"], body["art"], body["variant"])
             case ["jersey", row]:
@@ -575,6 +604,9 @@ def make_server(editor, port=0):
                     return editor.open_roster().transactions.state()
                 case ["team", team]:
                     return editor.team(int(team))
+                case ["loc"]:
+                    with editor.lock:
+                        return editor.texts()
                 case ["jerseys"]:
                     return editor.all_jerseys()
                 case ["team-gear", team]:
@@ -628,6 +660,8 @@ def make_server(editor, port=0):
                         answer = editor.open_roster().set_member(int(team), int(number), body)
                     case ["team", team, *what]:
                         answer = editor.edit_team(int(team), what, body)
+                    case ["loc"]:
+                        answer = editor.edit_texts(body["changes"])
                     case ["transactions"]:
                         editor.open_roster().transactions.make(body["moves"])
                         answer = editor.open_roster().transactions.state()

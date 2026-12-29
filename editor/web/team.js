@@ -15,7 +15,8 @@ const OWN_NAME = 6; // a jersey whose name is in the language file, by its numbe
 function teamPage(t, build, kind) {
   const node = el("div", { class: `page ${kind || ""}` });
   if (teamSheet?.id !== t.id) {
-    const mine = teamSheet = { id: t.id, data: null, fields: schema.team.fields, redraw: [], send: (changes) => sendTeam(mine, "", { changes }) };
+    const mine = teamSheet = { id: t.id, data: null, fields: schema.team.fields, redraw: [],
+      send: (changes) => sendTeam(mine, "", { changes }, ["name", "city", "abbr", "artAbbr"].some((key) => key in changes)) }; // the menu texts go by these
     mine.arrived = api(`/api/team/${t.id}`).then((data) => { mine.data = data; });
   }
   const mine = teamSheet;
@@ -44,6 +45,7 @@ function sendTeam(sheet, path, body, rebuild) {
       sheet.data = answer;
       setUnsaved(answer.unsaved);
       showProblem(null);
+      if (path === "/loc") texts = null; // the Language section has the old ones
       await tookTeam(answer);
     } catch (error) {
       showProblem(error);
@@ -99,17 +101,10 @@ function teamData(t) {
     } }, "Go to arena"));
     const logo = el("div", { class: "team-logo" });
     live(page, () => logo.replaceChildren(pictureOf("logo", valueOf(page, "art")) || ""));
-    const menus = el("p", { class: "warn" });
-    live(page, () => {
-      const same = (a, b) => fold(a).replace(/[®™]/g, "").trim() === fold(b).replace(/[®™]/g, "").trim();
-      const other = [["name", "team"], ["city", "city"]].filter(([key]) => page.data.menus[key] && !same(page.data.menus[key], valueOf(page, key)));
-      menus.hidden = !other.length;
-      menus.textContent = `In your language file, ${other.map(([key, what]) => `the ${what} for ${valueOf(page, "artAbbr")} is “${page.data.menus[key]}”`).join(" and ")}. `
-        + "The game's menus use that text, and this editor doesn't change it yet.";
-    });
     return [
-      logo, menus,
+      logo,
       fieldsOf(page, ["name", "abbr", "city", ["Arena", arena], ["Color 1", color(0)], ["Color 2", color(1)]].map((entry) => typeof entry === "string" ? line(entry) : entry)),
+      teamTexts(page, t),
       box("League", fieldsOf(page, ["league", "group", "conference", "division", "rival1", "rival2", "affiliate"].map(line)), control(page, "active")),
       box("Numbers the game uses", fieldsOf(page, [["Team ID", fixed(String(t.id))],
         ...["artAbbr", "art", "coach", "audio", "audio2", "tunnel", "spotlight"].map(line)])),
@@ -174,7 +169,18 @@ function jerseyRow(page, t, j, i, count, stores, isStorage) {
       el("div", { class: "jersey-fields" }, ["called", "cut", "art", "variant"].map(labeled)),
       el("div", { class: "row-buttons" }, ["default", "light", "helmetLogo", "helmetNumbers", "laces", "locked"].map(made)),
       missing && el("p", { class: "quiet" }, "Your game files have no menu picture for these numbers, so check the art ID and variant."),
-      j.called === OWN_NAME && !page.data.jerseyNames[jerseyKey(j)] && el("p", { class: "quiet" }, `The language file has no name for it. The game looks for VINTAGE_${jerseyKey(j)}.`)));
+      j.called === OWN_NAME && ownName(page, j)));
+}
+
+/** The name of a jersey in the language file. */
+function ownName(page, j) {
+  const key = `VINTAGE_${jerseyKey(j)}`;
+  const now = page.data.jerseyNames[jerseyKey(j)] || "";
+  if (!page.data.loc.ready) return !now && el("p", { class: "quiet" }, `The game looks for its name under ${key} in the language file.`);
+  const input = el("input", { type: "text", "aria-label": "Its own name", placeholder: "No name yet", "data-focus": `${j.row}:name`,
+    onchange: () => { if (input.value.trim() !== now) sendTeam(page, "/loc", { changes: { [key]: input.value.trim() } }, true); } });
+  input.value = now;
+  return el("label", { class: "jersey-name" }, el("span", {}, "Its own name"), input, el("span", { class: "quiet" }, `${key} in the language file, for every team with this jersey`));
 }
 
 /** Choose a jersey by picture, or by its numbers. */

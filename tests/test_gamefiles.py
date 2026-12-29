@@ -5,6 +5,8 @@ import zlib
 from pathlib import Path
 
 from editor import images
+from editor.dbfile import crc
+from editor.loc import key_hash
 from editor.gamefiles import CARDS, FolderError, GameFiles, game_root
 from tests.test_archives import bigf, eb
 
@@ -69,13 +71,20 @@ def language(texts):
         heap.extend(len(text.encode()).to_bytes(prefix, "big"))
         heap.extend(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
         return at
-    rows = b"".join(struct.pack(">II", add(key, 1), add(text, 2)) for key, text in texts.items())
+    rows = b"".join(struct.pack(">IIII", add(key, 1), add(text, 2) if text else 0xFFFFFFFF, key_hash(key), 0)
+                    for key, text in sorted(texts.items(), key=lambda pair: key_hash(pair[0])))
     table = bytearray(40)
-    struct.pack_into(">I", table, 8, 8)
-    struct.pack_into(">HH", table, 20, len(texts), len(texts))
-    table[28] = 2
-    head = struct.pack(">2sHIIIII", b"DB", 8, 0, 0, 0, 1, 0) + b"vCJG" + bytes(4)
-    return head + bytes(table) + bytes(32) + rows + bytes(heap)
+    struct.pack_into(">II", table, 4, 66, 16)
+    struct.pack_into(">IHH", table, 16, len(heap), len(texts), len(texts))
+    table[28] = 3
+    columns = struct.pack(">" + "II4sI" * 3, 13, 0, b"VhAs", 800, 14, 32, b"bYbZ", 32000, 3, 64, b"jKhj", 32)
+    body = columns + rows + bytes(heap)
+    body += bytes(4 - len(body) % 4)
+    names = b"GJCv" + bytes(4)
+    head = struct.pack(">2sHIIII", b"DB", 8, 1 << 24, 24 + len(names) + 40 + len(body) + 4, 0, 1)
+    struct.pack_into(">I", table, 0, crc(names))
+    struct.pack_into(">I", table, 36, crc(table[4:36]))
+    return head + struct.pack(">I", crc(head)) + names + bytes(table) + body + struct.pack(">I", crc(body))
 
 
 def color_of(png):
