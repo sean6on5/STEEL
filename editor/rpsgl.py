@@ -9,7 +9,7 @@ import re
 import struct
 from collections import namedtuple
 
-from . import archives, masks
+from . import archives, images, masks
 from .images import BLOCKS, LARGEST, PS3_FORMATS, ImageError
 from .images import Texture as Picture
 
@@ -19,6 +19,7 @@ CODES = {kind: code for code, kind in PS3_FORMATS.items()}
 PIXELS, TEXTURE, SETTINGS, MATERIAL, NAMES = 0x10030, 0x20003, 0xEF0000, 0xEF0001, 0xEC0010
 FIRST = 0x158  # where the description is in a file with one texture
 STEP = 128  # pixels start at a multiple of this
+PLAIN = (0x6007, 0x8035)  # uncompressed, as red, green, blue and alpha. Pictures have blue first.
 FLAT = 0xDE1  # a plain texture. The reflections in rendering/enviro have six sides instead.
 SHAPE = "Textures need sides of 4 to 4096 that are powers of two, such as 512 × 1024, in DXT1, DXT3 or DXT5 (BC1, BC2 or BC3), with all mipmaps."
 
@@ -78,8 +79,17 @@ def _described(data, part):
     """(index of the pixels, kind, width, height, how many sizes). The kind is None for what we can't read."""
     pixels, = struct.unpack_from(">I", data, part.start)
     shape, code = struct.unpack_from(">II", data, part.start + 0x1C)
+    order, = struct.unpack_from(">I", data, part.start + 0x28)
     width, height, copies = struct.unpack_from(">HHB", data, part.start + 0x30)
-    return pixels, PS3_FORMATS.get(code) if shape == FLAT else None, width, height, copies
+    kind = "BGRA" if (code, order) == PLAIN else PS3_FORMATS.get(code)
+    return pixels, kind if shape == FLAT else None, width, height, copies
+
+
+def _turned(pixels):
+    """Uncompressed pixels with red and blue the other way round."""
+    out = bytearray(pixels)
+    out[0::4], out[2::4] = out[2::4], out[0::4]
+    return bytes(out)
 
 
 def _checked(work):
@@ -126,7 +136,8 @@ def picture(data, index, widest=None):
     levels, at = [], base + parts[pixels].start
     for _ in range(max(1, copies)):
         size = Picture.size(kind, width, height)
-        levels.append(Picture(kind, width, height, data[at:at + size]))
+        stored = data[at:at + size]
+        levels.append(Picture(kind, width, height, _turned(stored) if kind == "BGRA" else stored))
         if width == height == 1:
             break
         at, width, height = at + size, max(1, width // 2), max(1, height // 2)
@@ -158,7 +169,18 @@ def _describe(out, at, new, copies):
 
 def replace(data, index, new):
     """The file with another picture for one texture, of any size and format. Nothing else in it changes."""
-    return _replace(data, index, new, _levels(new))
+    kind = _checked(_find)(data, index)[3][0]
+    return _replace(data, index, new, _plain_levels(new) if kind == "BGRA" else _levels(new))
+
+
+def _plain_levels(new):
+    """The same for a texture that has to stay uncompressed. Any .dds will do, as nothing gets lost."""
+    if any(side < 4 or side > LARGEST or side & side - 1 for side in (new.width, new.height)):
+        raise ImageError(f"That DDS is {new.width} × {new.height}. {SHAPE}")
+    new = images.plain(new)
+    if len(new.copies) + 1 < max(new.width, new.height).bit_length():
+        new = images.shrunk(new)
+    return [_turned(level.pixels) for level in (new, *new.copies)]
 
 
 @_checked
@@ -186,12 +208,50 @@ def _replace(data, index, new, levels):
         raise ImageError("That would make the file larger than 64 MB. Use a smaller DDS.")
     start = base + old.start
     out = bytearray(data[:start] + fresh + bytes(room) + data[base + follows:])
-    _describe(out, texture.start, new, len(levels))
+    if kind == "BGRA":
+        struct.pack_into(">HHB", out, texture.start + 0x30, new.width, new.height, len(levels))
+    else:
+        _describe(out, texture.start, new, len(levels))
     struct.pack_into(">I", out, table + pixels * 24 + 8, len(fresh))
     for i in after:
         struct.pack_into(">I", out, table + i * 24, parts[i].start + moved)
     struct.pack_into(">I", out, 0x4C, len(out) - base)  # some tools leave the old size here
     return bytes(out)
+
+
+@_checked
+def renamed(data, change):
+    """The file with other names for its textures, as the game finds some of them by name. `change` gives the new name
+    for an old one, without endings."""
+    parts = _parts(data)
+    count, = struct.unpack_from(">I", data, 0x20)
+    table, = struct.unpack_from(">I", data, 0x30)
+    base, = struct.unpack_from(">I", data, 0x44)
+    (at,) = [i for i, part in enumerate(parts) if part.kind == NAMES]
+    names = parts[at]
+    # Only files with nothing but textures have the names right before the list.
+    if any(part.kind not in (PIXELS, TEXTURE, NAMES) for part in parts) or -(-(names.start + names.size) // 4) * 4 != table:
+        raise ImageError("has more than textures in it")
+    amount, = struct.unpack_from(">I", data, names.start)
+    records = names.start + 8
+    head, texts = bytearray(data[:records + amount * 12]), b""
+    for i in range(amount):
+        text, = struct.unpack_from(">I", data, records + i * 12)
+        struct.pack_into(">I", head, records + i * 12, len(head) + len(texts))
+        old = _text(data, text)
+        bare = old.removesuffix(".Raster")
+        texts += (change(bare) + old[len(bare):]).encode("latin-1") + b"\0"
+    head += texts
+    size = len(head) - names.start
+    head += bytes(-len(head) % 4)
+    start, end = len(head), len(head) + count * 24
+    head += data[table:table + count * 24]
+    head += bytes(-len(head) % STEP)
+    struct.pack_into(">I", head, start + at * 24 + 8, size)
+    struct.pack_into(">I", head, 0x30, start)
+    struct.pack_into(">I", head, 0x44, len(head))
+    struct.pack_into(">II", head, 0x140, end, end)
+    return bytes(head) + data[base:]
 
 
 def single(name, new, like=None):

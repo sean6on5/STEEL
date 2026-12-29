@@ -16,6 +16,9 @@ PS3_FORMATS = {0x83F1: "DXT1", 0x83F2: "DXT3", 0x83F3: "DXT5"}
 XBOX_FORMATS = {6: "BGRA", 18: "DXT1", 19: "DXT3", 20: "DXT5"}
 # The numbers newer .dds files have for the same formats.
 DX10_FORMATS = {71: "DXT1", 72: "DXT1", 74: "DXT3", 75: "DXT3", 77: "DXT5", 78: "DXT5"}
+# For uncompressed ones, the bytes of each pixel, and which are red, green, blue and alpha.
+DX10_PLAIN = {28: (4, 0, 1, 2, 3), 29: (4, 0, 1, 2, 3), 87: (4, 2, 1, 0, 3), 91: (4, 2, 1, 0, 3), 88: (4, 2, 1, 0, None),
+              93: (4, 2, 1, 0, None)}
 RECORD = b"\x00\x01\x00\x30"
 
 
@@ -46,17 +49,43 @@ class Texture:
 
 def _dds(data):
     height, width = struct.unpack_from("<II", data, 12)
+    copies, = struct.unpack_from("<I", data, 28)
     flags, code, bits, *masks = struct.unpack_from("<I4s5I", data, 80)
     kind = code.decode("latin-1") if flags & 4 else "BGRA"
-    start = 128
+    start, order = 128, None
     if kind == "DX10":
-        kind, start = DX10_FORMATS.get(struct.unpack_from("<I", data, 128)[0]), 148
-    if kind not in BLOCKS and not (kind == "BGRA" and bits == 32 and masks[0] == 0xFF0000):
+        code, start = struct.unpack_from("<I", data, 128)[0], 148
+        kind, order = DX10_FORMATS.get(code), DX10_PLAIN.get(code)
+    elif kind == "BGRA":
+        order = _order(bits, masks if flags & 1 else [*masks[:3], 0])
+    if order:
+        kind = "BGRA"
+        if order != (4, 2, 1, 0, 3):
+            data, start = _reordered(data[start:], *order), 0
+    elif kind not in BLOCKS:
         raise ImageError("unknown format")
     picture = Texture(kind, width, height, data[start:])
-    copies, = struct.unpack_from("<I", data, 28)
     picture.copies = _copies(picture, data, start, copies)
     return picture
+
+
+def _order(bits, masks):
+    """(bytes for each pixel, and which of them are red, green, blue and alpha) of an uncompressed .dds. Alpha is None
+    if there is none."""
+    places = {0xFF << 8 * i: i for i in range(4)}
+    if bits not in (24, 32) or any(mask not in places for mask in masks[:3]):
+        raise ImageError("unknown format")
+    return bits // 8, *(places[mask] for mask in masks[:3]), places.get(masks[3])
+
+
+def _reordered(pixels, step, red, green, blue, alpha):
+    """Pixels in any order as BGRA."""
+    pixels = pixels[:len(pixels) - len(pixels) % step]
+    out = bytearray(b"\xff") * (len(pixels) // step * 4)
+    for to, place in enumerate((blue, green, red, alpha)):
+        if place is not None:
+            out[to::4] = pixels[place::step]
+    return bytes(out)
 
 
 def _copies(picture, data, offset, count):
@@ -235,6 +264,37 @@ def rows(texture, alpha=True):
     if not alpha:
         whole[3::4] = b"\xff" * (width * height)
     return [bytes(whole[y * width * 4:(y + 1) * width * 4]) for y in range(height)]
+
+
+def plain(texture):
+    """A texture and its smaller copies, uncompressed."""
+    if texture.kind == "BGRA":
+        return texture
+    out = []
+    for level in (texture, *texture.copies):
+        whole = bytearray(b"".join(rows(level)))
+        whole[0::4], whole[2::4] = whole[2::4], whole[0::4]
+        out.append(Texture("BGRA", level.width, level.height, bytes(whole)))
+    out[0].copies = out[1:]
+    return out[0]
+
+
+def shrunk(texture):
+    """An uncompressed texture with all of its smaller copies made anew."""
+    levels = [Texture("BGRA", texture.width, texture.height, texture.pixels)]
+    while levels[-1].width > 1 or levels[-1].height > 1:
+        big = levels[-1]
+        width, height, line = max(1, big.width // 2), max(1, big.height // 2), big.width * 4
+        across, down = 4 if big.width > 1 else 0, line if big.height > 1 else 0
+        out = bytearray()
+        for y in range(height):
+            for x in range(width):
+                at = y * (2 if down else 1) * line + x * (8 if across else 4)
+                spots = (at, at + across, at + down, at + across + down)
+                out += bytes(sum(big.pixels[spot + i] for spot in spots) >> 2 for i in range(4))
+        levels.append(Texture("BGRA", width, height, bytes(out)))
+    levels[0].copies = levels[1:]
+    return levels[0]
 
 
 # How often each of the four colors is picked in one row of a block.
