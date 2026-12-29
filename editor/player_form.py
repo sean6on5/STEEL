@@ -219,12 +219,12 @@ EQUIPMENT = {
 # Goalie lists built from what the roster's goalies wear, as nobody has named these numbers.
 WORN = {"goaliePads": "mIUA", "goalieBlocker": "Kmxz", "goalieTrapper": "OTJR", "goalieStick": "wXFx",
         "goalieMaskStyle": "gcpj", "goalieMask": "JOlt"}
-# The lists in csv with names for them. Blockers and trappers have the numbers of the pads they go with.
-WORN_NAMES = {"goaliePads": "goaliepad", "goalieBlocker": "goaliepad", "goalieTrapper": "goaliepad",
-              "goalieStick": "goaliestick"}
 # The kind of picture that goes with each list. See gamefiles.py. Masks need two numbers, the style and the paint.
 WORN_PICTURES = {"goaliePads": "pads", "goalieBlocker": "blocker", "goalieTrapper": "trapper",
                  "goalieStick": "goaliestick", "glove": "gloves", "helmet": "helmet", "stick": "stick", "skate": "skate"}
+# The lists in csv with names for goalie gear. Blockers and trappers have the numbers of the pads they go with.
+WORN_NAMES = {"goaliePads": "goaliepad", "goalieBlocker": "goaliepad", "goalieTrapper": "goaliepad",
+              "goalieStick": "goaliestick"}
 
 
 def schema_fields(goalie):
