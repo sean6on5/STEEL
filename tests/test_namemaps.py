@@ -70,6 +70,12 @@ class NameMapTest(unittest.TestCase):
         self.assertEqual((Path(path).name, replaced, made_from), ("name_1_4_0_cm.rpsgl", False, None))
         self.assertEqual(self.alpha(), bytes(drawn(64, (1, 0, 0, 64, 10))))
 
+    def test_everything_can_be_off(self):
+        page, _ = self.boxes()
+        namemaps.write(self.game, [1, 4, 0], page["stamp"], [])
+        self.assertEqual(self.alpha(), b"\xff" * 64 * 64)
+        self.assertEqual(namemaps.read(GameFiles(self.mod, self.original), [1, 4, 0])["areas"], [])
+
     def test_a_jersey_without_a_map_starts_from_the_closest(self):
         page, boxes = self.boxes(230)
         self.assertEqual(page["from"], "1_4_0")

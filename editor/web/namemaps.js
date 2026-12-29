@@ -40,6 +40,7 @@ async function editNameMap(page, numbers) {
   let chosen = areas.find((a) => a.kind === BACK_AREA) || areas[0] || null;
   let turned = false, saving = false;
   const start = JSON.stringify(areas), past = [];
+  const off = new Map(); // what each kind had when it was turned off
   const wearer = db.players.filter((p) => p.team === page.id && p.jersey > 9).sort((a, b) => b.overall - a.overall)[0];
   const shown = { name: (wearer?.last || "Player").toUpperCase(), number: String(wearer?.jersey || 88), letter: "C" };
 
@@ -68,6 +69,22 @@ async function editNameMap(page, numbers) {
     const other = together.checked && partner(a);
     if (other) Object.assign(other, mirrored(a));
   };
+  /** Turns a kind on, where it was before or else where jerseys mostly have it, or off. */
+  const toggle = (kind) => change(() => {
+    const had = areas.filter((a) => a.kind === kind);
+    if (had.length) {
+      off.set(kind, structuredClone(had));
+      areas = areas.filter((a) => a.kind !== kind);
+      if (had.includes(chosen)) chosen = null;
+      return;
+    }
+    const back = structuredClone(off.get(kind)) || [{ kind, x: 0, y: 0, w: 2, h: 2, shape: null, rows: null }];
+    areas = sorted([...areas, ...back]);
+    chosen = back[0];
+    const other = together.checked && partner(chosen);
+    if (other) Object.assign(chosen, mirrored(other));
+    else if (!off.has(kind)) place(chosen, ...map.kinds.find((k) => k.kind === kind).usual.map((value) => value * width / 256));
+  });
   const change = (work) => { const before = snapshot(); work(); remember(before); draw(true); };
 
   // ── The picture ──
@@ -189,24 +206,23 @@ async function editNameMap(page, numbers) {
   });
 
   // ── The side ──
-  const remove = () => change(() => { areas = areas.filter((a) => a !== chosen); chosen = null; });
+  const remove = () => {
+    if (areas.filter((a) => a.kind === chosen.kind).length === 1) return toggle(chosen.kind);
+    change(() => { areas = areas.filter((a) => a !== chosen); chosen = null; });
+  };
   const list = el("div", { class: "map-areas" }), about = el("div", { class: "map-about" }), hint = el("p", { class: "quiet", role: "status" });
   const undoButton = el("button", { type: "button", onclick: undo }, "Undo");
   const boxes = {};
   const drawSide = () => {
     const using = node.contains(document.activeElement) ? document.activeElement.dataset?.focus : null;
-    const missing = map.kinds.filter((k) => !areas.some((a) => a.kind === k.kind));
-    const add = el("select", { "aria-label": "Add an area", "data-focus": "add", onchange: () => change(() => {
-      const kind = Number(add.value), scale = width / 256;
-      const [x, y, w, h] = map.kinds.find((k) => k.kind === kind).usual;
-      chosen = { kind, x: 0, y: 0, w: 2, h: 2, shape: null, rows: null };
-      areas = sorted([...areas, chosen]);
-      const other = partner(chosen);
-      if (together.checked && other) Object.assign(chosen, mirrored(other));
-      else place(chosen, x * scale, y * scale, w * scale, h * scale);
-    }) }, el("option", { value: "" }, "Add an area…"), missing.map((k) => el("option", { value: k.kind }, k.title)));
-    list.replaceChildren(...areas.map((a, i) => el("button", { type: "button", "aria-pressed": String(a === chosen), "data-focus": `area:${i}`, onclick: () => { chosen = a; draw(true); } },
-      el("span", { class: "dot", style: { backgroundColor: AREA_COLORS[a.kind] } }), titles.get(a.kind))), missing.length ? add : "");
+    list.replaceChildren(...map.kinds.flatMap(({ kind, title }) => {
+      const mine = areas.filter((a) => a.kind === kind);
+      const box = el("input", { type: "checkbox", "aria-label": `${title} on the jersey`, "data-focus": `on:${kind}`, onchange: () => toggle(kind) });
+      box.checked = mine.length > 0;
+      const button = (a, i) => el("button", { type: "button", disabled: !a, "aria-pressed": String(!!a && a === chosen), "data-focus": `area:${kind}:${i}`, onclick: () => { chosen = a; draw(true); } },
+        el("span", { class: "dot", style: { backgroundColor: AREA_COLORS[kind] } }), title);
+      return (mine.length ? mine : [null]).flatMap((a, i) => [i ? el("span") : box, button(a, i)]);
+    }));
     const labels = { x: "Left", y: "Top", w: "Width", h: "Height" };
     about.replaceChildren(...(chosen ? [
       el("strong", {}, titles.get(chosen.kind)),
@@ -220,7 +236,7 @@ async function editNameMap(page, numbers) {
         el("button", { type: "button", "data-focus": "center", onclick: () => change(() => place(chosen, Math.floor((width - chosen.w) / 2), chosen.y)) }, "Center"),
         chosen.rows && el("button", { type: "button", "data-focus": "plain", onclick: () => change(() => { chosen.rows = chosen.shape = null; }) }, "Make it a rectangle"),
         el("button", { type: "button", "data-focus": "remove", onclick: remove }, "Remove")),
-    ] : [el("p", { class: "quiet" }, "Choose an area to move or resize it.")]).filter(Boolean));
+    ] : [el("p", { class: "quiet" }, "Tick what this jersey has. Choose an area to move or resize it.")]).filter(Boolean));
     undoButton.disabled = !past.length;
     saveButton.disabled = saving || (!changed() && !map.from);
     if (using) [...node.querySelectorAll("[data-focus]")].find((one) => one.dataset.focus === using)?.focus({ preventScroll: true });
@@ -238,8 +254,7 @@ async function editNameMap(page, numbers) {
     drawAreas();
     hint.textContent = overlaps();
     if (side) drawSide();
-    else for (const [key, input] of Object.entries(boxes)) input.value = chosen[key];
-    if (side && chosen) for (const [key, input] of Object.entries(boxes)) input.value = chosen[key];
+    if (chosen) for (const [key, input] of Object.entries(boxes)) input.value = chosen[key];
   };
 
   // ── The window ──

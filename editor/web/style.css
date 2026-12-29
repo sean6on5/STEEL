@@ -394,11 +394,11 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .handle:is(.n, .s) { cursor: ns-resize; }
 .handle:is(.e, .w) { cursor: ew-resize; }
 .map-side { min-height: 0; overflow: auto; padding: 2px; display: flex; flex-direction: column; gap: 12px; }
-.map-areas { display: grid; gap: 2px; }
+.map-areas { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 8px; }
 .map-areas button { display: flex; align-items: center; gap: 8px; text-align: left; }
 .map-areas [aria-pressed="true"] { background: var(--select); border-color: var(--select-edge); }
 .map-areas .dot { width: 12px; height: 12px; border: 1px solid rgb(0 0 0 / .4); }
-.map-areas select, dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 0 6px; background: var(--panel); border: 1px solid var(--edge); }
+dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 0 6px; background: var(--panel); border: 1px solid var(--edge); }
 .map-about { display: grid; gap: 8px; }
 .map-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .map-try { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
