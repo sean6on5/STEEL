@@ -12,6 +12,8 @@ from .gamefiles import GEAR_KEYS
 from .overall import estimate
 from .player_form import EditError
 
+MOST_OWNERS = 3  # a mask paint that more teams have belongs to none of them
+
 
 class RosterError(Exception):
     """The file can't be used. The message is written for the person."""
@@ -281,6 +283,7 @@ class Roster:
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},
                       **self._team_lists(), **self._worn_lists(pictures, game.gear_names() if game else {})},
+            "maskPaints": self._mask_paints(pictures, game.new_masks() if game else set()),
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
             "models": models.available(),
@@ -337,7 +340,7 @@ class Roster:
         rows.sort(key=lambda row: -best[row[0]])
         masks = [tuple(map(int, mask.split("_"))) for mask in pictures.get("mask", [])]
         have = {**{name: pictures.get(kind, []) for name, kind in form.WORN_PICTURES.items()},
-                "goalieMaskStyle": {style for style, _ in masks}, "goalieMask": {paint for _, paint in masks}}
+                "goalieMask": {paint for _, paint in masks}}
         lists = {}
         for name, code in form.WORN.items():
             values = [(r.get_int(code), pid) for pid, r in rows]
@@ -355,6 +358,37 @@ class Roster:
                 f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
                 for n in sorted(numbers - set(named) - {None})]
         return lists
+
+    def _mask_paints(self, pictures, added):
+        """{style: options}. A paint is named for the team that has it in the Teams table. One that no team or many
+        teams have is one of the game's create-a-player paints, or else one the mod added."""
+        names = {t["id"]: t["name"] for t in self.teams}
+        teams = {}  # {(style, paint): {team: whether its starter wears it}}
+        for r in self._records(f.TEAMS):
+            for style, codes in f.TEAM_MASKS.items():
+                for code in codes:
+                    owners = teams.setdefault((style, r.get_int(code)), {})
+                    owners.setdefault(names[r.get_int("vfEq")], code == codes[0])
+        wearers = {}
+        for pid, r in self._gear[True].items():
+            if pid in self._bios:
+                wearers.setdefault((r.get_int("gcpj"), r.get_int("JOlt")), []).append(pid)
+        have = {tuple(map(int, mask.split("_"))) for mask in pictures.get("mask", [])}
+        listed = {}
+        for style, paint in sorted(mask for mask in (have or teams.keys()) | wearers.keys() if None not in mask):
+            # Without a mask, the paint is still one of the standard masks'.
+            key = (0 if style == 8 else style, paint)
+            owners, worn = teams.get(key, {}), wearers.get((style, paint), [])
+            if 0 < len(owners) <= MOST_OWNERS:
+                label = " / ".join(owners) + ("" if any(owners.values()) else " backup") + f" (#{paint})"
+                rank = (0, label.lower())
+            else:
+                hint = f" ({self.full_name(worn[0])}" + (f" and {len(worn) - 1} more)" if len(worn) > 1 else ")") if worn else ""
+                own = key in added and not owners
+                label, rank = ("Added by your mod" if own else "Create-a-player") + f" #{paint}{hint}", (1 if own else 2, "")
+            listed.setdefault(style, []).append((*rank, paint, label))
+        return {style: [{"value": paint, "label": label} for *_, paint, label in sorted(rows)]
+                for style, rows in listed.items()}
 
     def _real_heads(self, pictures):
         """Real players' heads, named by head.txt or else by who has them in this roster."""

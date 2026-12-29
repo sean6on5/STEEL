@@ -54,7 +54,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
-**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them.
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
@@ -63,10 +63,17 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Goalie gear in 3D.** The Equipment tab of a goalie shows the pads, blocker, trapper and stick in the goalie's own colors, and the mask in its paint. Drag to turn them.
 - It needs the game folders for the textures, and the models in `equipment models/goalie`: `goaliepad_0.rx2`, `goaliestick_0_2.rx2`, and `blocker_0_0.rx2`, `blocker_1_0.rx2`, `trapper_0_0.rx2` and `trapper_1_0.rx2` for the left (0) and right (1) hand.
-- Masks are `helmet_0_2.rx2` and cages `cage_0_0_2.rx2` in the same folder, where the first number is the mask style. A style without one there uses the model in the game folders, which is also where neck protectors come from. Style 8 has no model and is shown as no mask.
+- Masks are `helmet_0_2.rx2` and cages `cage_0_0_2.rx2` in the same folder, where the first number is the mask style. A style without one there uses the model in the game folders, which is also where neck protectors come from. Style 8 is no mask.
 - Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top. A stick has one `_tm` and three colors.
 - Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
 - The brand filter goes by the Brand column in `csv`, or the first word of a name from `fe/loc/nhl_eng_us.db`. Gear without a brand only shows under All brands.
+
+**Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
+
+**Mask textures (PS3).** The Import DDS and Export DDS buttons on a goalie's Equipment tab work on the mask style and paint that are chosen.
+- The .dds has to be 512 × 512, DXT1 (BC1), with mipmaps, like the game's own.
+- Importing writes `rendering/goaliehelmet/goaliehelmet_[style]_[paint]_cm.rpsgl` in your mod folder. If your mod has that file, it's replaced, and the first one is kept beside it as a `.bak` file. If not, it's created. The original game is never changed.
+- For a paint that doesn't exist yet, choose Other number… in the Mask Paint list first.
 
 **Skater gear in 3D.** The Equipment tab of a skater shows the helmet, gloves, skates and stick.
 - The models go in `equipment models/player`: `glove_0.rx2`, `playerskate_2.rx2`, `playerstick_0_2.rx2`, and one for each helmet, such as `helmet_6_2.rx2`. The right-handed stick, the stick tape, the tongues and laces of the skates, the visors and the chin straps come from the game folders.

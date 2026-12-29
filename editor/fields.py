@@ -58,6 +58,13 @@ GOALIE_RATINGS = [
                        ("dURo", "Passing")]),
 ]
 
+# The game's mask styles, by their number in Goalie Equipment and in the names of the mask files.
+MASK_STYLES = {0: "Standard", 1: "Hasek-style", 2: "Tretiak-style", 3: "Classic 1", 4: "Classic 2", 5: "Classic 3",
+               6: "Bird cage", 7: "Special", 8: "No mask"}
+# Which paint a team's starter and backup wear in each style, in Teams. The table has none for the last two styles.
+TEAM_MASKS = {0: ("nNHq", "qWuA"), 1: ("UObF", "SYuC"), 2: ("NbjQ", "gvtV"), 3: ("yoDb", "gJtT"), 4: ("OVie", "Wskq"),
+              5: ("luWt", "makw"), 6: ("gjKM", "MRnf")}
+
 # Teams.iIBl, which the XML calls League Group. In the original game each one is a league, and the first
 # twelve are in the order of Teams.xMjj (League), from 0. The game goes by xMjj, but some converters renumber it.
 LEAGUES = {

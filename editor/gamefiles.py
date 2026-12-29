@@ -1,6 +1,6 @@
 """Finds pictures and names in the game's own files: the person's mod first, then the original game.
 
-Both folders are only ever read. Each can be a USRDIR folder or the folder around it, from the PS3 or
+Only mask paints are ever written, and only to the mod's folder. Each folder can be a USRDIR folder or the folder around it, from the PS3 or
 Xbox 360 game, with its files loose, still in .big archives, or both.
 """
 
@@ -10,7 +10,7 @@ import struct
 from functools import lru_cache
 from pathlib import Path
 
-from . import archives, images
+from . import archives, images, masks
 
 KINDS = {"mod": "your mod", "original": "the original game"}
 TEXTURES = (".rpsgl", ".rx2")  # PS3 and Xbox 360
@@ -295,6 +295,14 @@ class GameFiles:
                 "card": sorted(set().union(*(cards for _, cards in self._cards))),
                 "mask": [f"{style}_{paint}" for style, paint in sorted(masks)]}
 
+    def new_masks(self):
+        """The masks, as (style, paint), that the mod has and the original game doesn't. Empty if that isn't known."""
+        if not all(self.roots.get(kind) for kind in KINDS):
+            return set()
+        mod, original = (set().union(*(self._numbers(place, MASK, TEXTURES) for which, place in self.places if which == kind))
+                         for kind in KINDS)
+        return mod - original if original else set()
+
     def _file(self, path, endings, only=None):
         """(place, folder, name) of a file, from the first place that has it, or None. `only` looks in one game."""
         folder, _, name = path.rpartition("/")
@@ -329,6 +337,30 @@ class GameFiles:
     def _mask_paint(self, style, paint):
         return self._file(MASK.format(style, paint), TEXTURES) or (
             self._file(MASK.format(SAME_PAINT[style], paint), TEXTURES) if style in SAME_PAINT else None)
+
+    def write_mask(self, style, paint, dds):
+        """Puts a .dds picture into the mod as a mask paint. It replaces the mod's own file, or becomes a new one, and
+        the original game's file is left alone. Returns (path, whether it replaced one)."""
+        root = self.roots.get("mod")
+        if not root:
+            raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
+        if style in SAME_PAINT:
+            raise FolderError("Goalies with this style wear no mask, so it has no paint.")
+        path = MASK.format(style, paint)
+        folder, _, name = path.rpartition("/")
+        # Mods without masks can still be told apart by the original game's.
+        for kind in KINDS:
+            endings = {ending for which, place in self.places if which == kind
+                       for file in place.list(folder) for ending in TEXTURES if file.endswith(ending)}
+            if endings:
+                if ".rpsgl" not in endings:
+                    raise FolderError("Masks can only be imported into a PS3 mod, and these are Xbox 360 files.")
+                break
+        file = self._file(path, (".rpsgl",), "mod")
+        loose = file and isinstance(file[0], _Loose)
+        target = file[0].list(folder)[file[2]] if loose else str(root / folder / f"{name}.rpsgl")
+        masks.write(target, masks.from_dds(dds, name), backup=True)
+        return target, bool(loose)
 
     def _masks(self, paths):
         """The color masks of one item, up to the first that is missing. A mod that brings its own first mask

@@ -168,10 +168,12 @@ function askNumber(title, value, max) {
   ]);
 }
 
+let pictureRound = 0; // goes up when a file behind a picture has changed, as the window keeps the pictures it has shown
+
 /** A picture from the game, or null if there is none. `n` is a number, or for masks "style_paint". */
 function pictureOf(kind, n) {
   if (!(schema.pictures[kind] || []).includes(n)) return null;
-  const img = el("img", { src: `/picture/${kind}/${n}`, alt: "", loading: "lazy" });
+  const img = el("img", { src: `/picture/${kind}/${n}?${pictureRound}`, alt: "", loading: "lazy" });
   // Real players' faces are flat textures. This frame narrows them to about the shape of a face.
   return kind === "head" && schema.faces.includes(n) ? el("span", { class: "face" }, img) : img;
 }
@@ -596,14 +598,46 @@ function decodeTexture(format, width, height, data) {
   return picture;
 }
 
+/** Buttons that bring in a .dds as the chosen mask paint, or save the paint as one. */
+function maskTexture(page, changed) {
+  const chosen = () => [valueOf(page, "maskStyle"), valueOf(page, "mask")];
+  const run = async (way) => {
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      await queue; // a mask picked just now
+      const [style, paint] = chosen();
+      const answer = await api(`/api/mask/${way}/${style}/${paint}`, {});
+      showProblem(null);
+      if (answer.done && way === "export") note(`Exported ${answer.file}.`);
+      if (answer.done && way === "import") {
+        schema = await api("/api/schema"); // the paint can be new
+        pictureRound++;
+        gear3d.renew(`mask_${style}`, paint);
+        page.redraw.forEach((draw) => draw());
+        changed();
+        note(`${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`);
+      }
+    } catch (error) {
+      showProblem(error);
+    }
+    draw();
+  };
+  const buttons = [["import", "Import DDS…"], ["export", "Export DDS…"]].map(([way, label]) =>
+    el("button", { type: "button", onclick: () => run(way) }, label));
+  const draw = () => {
+    const [style, paint] = chosen();
+    buttons[0].disabled = style === NO_MASK;
+    buttons[1].disabled = style === NO_MASK || !(schema.pictures.mask || []).includes(`${style}_${paint}`);
+  };
+  live(page, draw);
+  return el("div", { class: "row-buttons" }, buttons);
+}
+
 const PARTS = { pads: "Pads", blocker: "Blocker", trapper: "Trapper", stick: "Stick" };
 
 function goalieEquipment(page, items) {
   // Each mask style has its own paints.
-  const paints = (all) => {
-    const fits = all.filter((o) => (schema.pictures.mask || []).includes(`${valueOf(page, "maskStyle")}_${o.value}`));
-    return fits.length ? fits : [...all];
-  };
+  const paints = (all) => [...(schema.maskPaints[valueOf(page, "maskStyle")] || all)];
   const filtered = ["pads", "blocker", "trapper", "goalieStick"].filter((key) => items.includes(key));
   const { narrow, node: filters } = gearFilters(page, filtered);
   const options = (key) => key === "mask" ? { options: paints } : filtered.includes(key) ? { options: narrow } : {};
@@ -616,7 +650,8 @@ function goalieEquipment(page, items) {
   const chosen = chosenZone(page, parts);
   return [
     el("div", { class: "row-buttons top" }, filters, copyButtons(page, [...copyable, ["colors", "Colors"]])),
-    fieldsOf(page, items.filter((key) => key !== "neck").map(line)), shown ? null : gearPictures(page, "goalie", items),
+    fieldsOf(page, items.filter((key) => key !== "neck").flatMap((key) =>
+      key === "mask" ? [line(key), ["Mask Texture", maskTexture(page, () => shown?.load())]] : [line(key)])), shown ? null : gearPictures(page, "goalie", items),
     flags(["neck", "keepGear", "keepStick"]),
     box("Colors", flags(["customColors", "customStick"]), shown?.node,
       el("div", { class: "groups" }, parts.map(([part, title]) => el("div", { class: "zones" }, el("h3", {}, title),
