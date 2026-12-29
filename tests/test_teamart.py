@@ -73,6 +73,23 @@ class TeamArtTest(unittest.TestCase):
         self.assertEqual(texture.name, "logo_230_1_2_0")
         self.assertEqual(rpsgl.picture(data, texture.index).pixels, packed("DXT5", 16, 8, 5).pixels)
 
+    def test_each_file_is_a_group(self):
+        slots = teamart.about(self.game(), "uniform", [1, 4, 0])
+        self.assertEqual(list(dict.fromkeys(s["file"] for s in slots)), [
+            "jerseys/jersey_1_4_0.big", "jersey/texlib_1_4_0.rpsgl", "jersey/name_1_4_0_cm.rpsgl",
+            "pant/texlib_1_4_0.rpsgl", "sock/sock_1_4_0_cm.rpsgl", "logo/texlib_4_1_0.rpsgl"])
+
+    def test_copies_a_piece(self):
+        path, replaced = teamart.copy(self.game(), "uniformhelmet", [1, 4, 0], [1, 4, 11])
+        self.assertEqual((Path(path).name, replaced), ("texlib_4_1_11.rpsgl", False))
+        data = Path(path).read_bytes()
+        (texture,) = rpsgl.textures(data)
+        self.assertEqual((texture.name, rpsgl.picture(data, texture.index).pixels), ("logo_4_1_11_0", packed("DXT5", 16, 8).pixels))
+        self.assertTrue(teamart.copy(self.game(), "uniformhelmet", [1, 4, 0], [1, 4, 11])[1])
+        for source in ([1, 9, 9], [1, 4, 11]):
+            with self.assertRaises(ImageError):
+                teamart.copy(self.game(), "uniformhelmet", source, [1, 4, 11])
+
     def test_wrong_pictures_change_nothing(self):
         for key, numbers, new, reason in (
                 ("uniformsocks", [1, 4, 0], packed("DXT1", 16, 16), "shape"), ("uniformsocks", [1, 4, 0], packed("DXT5", 16, 8), "BC1"),

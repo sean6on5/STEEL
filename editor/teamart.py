@@ -11,7 +11,7 @@ from .gamefiles import ART, JERSEY, FolderError
 from .images import ImageError
 
 # `path` has {0}, {1} and {2} for the numbers. `texture` finds the texture in files that have several.
-Slot = namedtuple("Slot", "title path texture see_through more", defaults=(None, True, False))
+Slot = namedtuple("Slot", "title path texture see_through", defaults=(None, True))
 LOGO, UNIFORM = "logo", "uniform"
 _JERSEY, _PANTS, _HELMET = ("rendering/jersey/texlib_{0}_{1}_{2}", "rendering/pant/texlib_{0}_{1}_{2}",
                             "rendering/logo/texlib_{1}_{0}_{2}")
@@ -27,19 +27,19 @@ SLOTS = {
     UNIFORM: {
         "uniformmenu": Slot("Menu picture", JERSEY.replace("{}_{}_{}", "{0}_{1}_{2}")),
         "uniformjersey": Slot("Jersey", _JERSEY, r"jersey_\d+_\d+_\d+_cm", False),
+        "uniformjerseyfolds": Slot("Jersey folds (nm)", _JERSEY, r"jersey_\d+_\d+_\d+_0_nm", False),
+        "uniformjerseyshine": Slot("Jersey shine (sm)", _JERSEY, r"jersey_\d+_\d+_\d+_sm", False),
+        "uniformfont": Slot("Numbers and letters", _JERSEY, r"font_\d+_\d+_\d+_cm"),
+        "uniformfontfolds": Slot("Numbers folds (nm)", _JERSEY, r"font_\d+_\d+_\d+_nm", False),
+        "uniformfontshine": Slot("Numbers shine (sm)", _JERSEY, r"font_\d+_\d+_\d+_sm", False),
+        "uniformplaces": Slot("Name map", "rendering/jersey/name_{0}_{1}_{2}_cm", r"name_\d+_\d+_\d+_cm"),
         "uniformpants": Slot("Pants", _PANTS, r"pant_\d+_\d+_\d+_cm", False),
+        "uniformpantsfolds": Slot("Pants folds (nm)", _PANTS, r"pant_\d+_\d+_\d+_nm", False),
+        "uniformpantsshine": Slot("Pants shine (sm)", _PANTS, r"pant_\d+_\d+_\d+_sm", False),
         "uniformsocks": Slot("Socks", "rendering/sock/sock_{0}_{1}_{2}_cm", r"sock_\d+_\d+_\d+_cm", False),
         "uniformhelmet": Slot("Helmet logo", _HELMET, r"logo_\d+_\d+_\d+_0"),
-        "uniformfont": Slot("Numbers and letters", _JERSEY, r"font_\d+_\d+_\d+_cm"),
-        "uniformhelmetb": Slot("Helmet logo 2", _HELMET, r"logo_\d+_\d+_\d+_1", True, True),
-        "uniformhelmetc": Slot("Helmet logo 3", _HELMET, r"logo_\d+_\d+_\d+_2", True, True),
-        "uniformplaces": Slot("Name and number areas", "rendering/jersey/name_{0}_{1}_{2}_cm", r"name_\d+_\d+_\d+_cm", True, True),
-        "uniformjerseyfolds": Slot("Jersey folds (nm)", _JERSEY, r"jersey_\d+_\d+_\d+_0_nm", False, True),
-        "uniformjerseyshine": Slot("Jersey shine (sm)", _JERSEY, r"jersey_\d+_\d+_\d+_sm", False, True),
-        "uniformfontfolds": Slot("Numbers folds (nm)", _JERSEY, r"font_\d+_\d+_\d+_nm", False, True),
-        "uniformfontshine": Slot("Numbers shine (sm)", _JERSEY, r"font_\d+_\d+_\d+_sm", False, True),
-        "uniformpantsfolds": Slot("Pants folds (nm)", _PANTS, r"pant_\d+_\d+_\d+_nm", False, True),
-        "uniformpantsshine": Slot("Pants shine (sm)", _PANTS, r"pant_\d+_\d+_\d+_sm", False, True),
+        "uniformhelmetb": Slot("Helmet logo 2", _HELMET, r"logo_\d+_\d+_\d+_1"),
+        "uniformhelmetc": Slot("Helmet logo 3", _HELMET, r"logo_\d+_\d+_\d+_2"),
     },
 }
 ALL = {key: slot for slots in SLOTS.values() for key, slot in slots.items()}
@@ -67,6 +67,11 @@ def _read(slot, data, widest=None):
     return rpsgl.picture(data, texture.index, widest) if texture else None
 
 
+def _shown(path):
+    """A path as the person sees it: the folder and the file, as jerseys and pants have files with the same name."""
+    return "/".join(path.split("/")[-2:]) + (".rpsgl" if path.startswith("rendering/") else ".big")
+
+
 def about(game, what, numbers):
     """What there is for each slot of a logo or uniform."""
     if len(numbers) != NUMBERS.get(what):
@@ -78,7 +83,7 @@ def about(game, what, numbers):
             source = game.texture_file(path)
             files[path] = (source and source[0], source and game.bytes_of(source[1]))
         kind, data = files[path]
-        one = {"key": key, "title": slot.title, "more": slot.more, "file": path.rpartition("/")[2], "from": None}
+        one = {"key": key, "title": slot.title, "file": _shown(path), "from": None}
         if data:
             try:
                 if slot.texture:
@@ -147,6 +152,30 @@ def _nearest(game, slot, numbers):
     return min(known, key=lambda have: (have[1] != art, have[0] != cut, abs(have[2] - variant), have))
 
 
+def _renumbered(slot, data, numbers):
+    """A file made for other numbers, with the names of its textures changed to these."""
+    if not slot.texture:
+        return data
+    # The numbers come first in every name, and more can follow them.
+    fresh = "_".join(str(numbers[i]) for i in _pattern(slot)[1])
+    return rpsgl.renamed(data, lambda name: re.sub(r"^([a-z]+)_\d+_\d+_\d+", rf"\g<1>_{fresh}", name))
+
+
+def copy(game, key, source, numbers):
+    """Copies the whole file that a slot is in, with every texture in it, from another logo or uniform into the mod.
+    Returns (path, whether the mod's file was replaced)."""
+    slot = find(key, numbers)
+    find(key, source)
+    if list(source) == list(numbers):
+        raise ImageError("That's the same one.")
+    file = game.texture_file(slot.path.format(*source))
+    data = file and game.bytes_of(file[1])
+    if not data:
+        raise ImageError(f"Your game files have no {slot.title.lower()} for the one you're copying from.")
+    data = _renumbered(slot, data, numbers)
+    return game.write_texture(slot.path.format(*numbers), lambda old: data)
+
+
 def put(game, key, numbers, dds):
     """Imports a .dds into the mod. Returns (path, whether the mod's file was replaced, the name of the file a brand new
     one was made from or None)."""
@@ -170,10 +199,7 @@ def put(game, key, numbers, dds):
                 raise ImageError("Neither game folder has a file to start this one from. "
                                  "Choose the folder of the original game first, under Game files.")
             made_from = slot.path.format(*near).rpartition("/")[2]
-            if slot.texture:
-                # The numbers come first in every name, and more can follow them.
-                fresh = "_".join(str(numbers[i]) for i in _pattern(slot)[1])
-                old = rpsgl.renamed(old, lambda name: re.sub(r"^([a-z]+)_\d+_\d+_\d+", rf"\g<1>_{fresh}", name))
+            old = _renumbered(slot, old, numbers)
         if not slot.texture:
             return menuart.replace(old, new)
         texture = _texture(slot, old)
