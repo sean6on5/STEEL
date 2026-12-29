@@ -102,3 +102,12 @@ class TransactionsTest(unittest.TestCase):
         with self.assertRaises(EditError):
             self.deals.undo()
         self.assertEqual(self.on(SKA), [GRETZKY])
+
+    def test_lines_are_left_and_filled(self):
+        self.roster.fill_lines(EDMONTON)
+        self.roster.fill_lines(OULU)
+        self.deals.make([move(HASEK, OULU, EDMONTON), move(GRETZKY, EDMONTON, SKA)])
+        spots = self.roster.lines(EDMONTON)
+        self.assertEqual((spots["players"], spots["dressed"]), ([HASEK], [HASEK]))
+        self.assertNotIn(GRETZKY, spots["spots"].values())
+        self.assertEqual(self.roster.lines(SKA)["dressed"], [GRETZKY])

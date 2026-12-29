@@ -241,7 +241,7 @@ const SECTIONS = {
 };
 
 /** Sections without a list of their own. Each fills the element with its name. */
-const PAGES = { transactions: { label: "Transactions", draw: transactionsPage } };
+const PAGES = { transactions: { label: "Transactions", draw: (node) => transactionsPage(node) } };
 
 let current = "players";
 /** Per section: its list, filter values, open tab and selected row. Kept while you switch. */

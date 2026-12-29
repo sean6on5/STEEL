@@ -544,12 +544,14 @@ class Roster:
         lookup = self._index_to_player()
         return [r for r in self._records(f.ROSTERS) if lookup.get(r.get_int("XSWT")) == pid]
 
-    def index_of(self, pid):
-        """The player's number in Player Index, which the rosters and free agents use."""
-        return next((index for index, player in self._index_to_player().items() if player == pid), None)
+    def indexes(self):
+        """{player: their number in Player Index}, which the rosters and free agents use."""
+        return {player: index for index, player in self._index_to_player().items()}
 
-    def team_rows(self, pid, team):
-        return [r for r in self._roster_rows(pid) if r.get_int("dXSB") == team]
+    def places(self):
+        """{(player, team): their row in Rosters And Lines}"""
+        lookup = self._index_to_player()
+        return {(lookup.get(r.get_int("XSWT")), r.get_int("dXSB")): r for r in self._records(f.ROSTERS)}
 
     def is_free(self, pid):
         return pid in self._free_agents

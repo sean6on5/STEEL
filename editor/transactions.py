@@ -47,18 +47,19 @@ class Transactions:
 
     def make(self, moves):
         """Moves players: [{"player", "from", "to"}], where no team is free agency. If any is refused, none are made."""
-        moves = self._checked(moves)
         roster, notes = self.roster, []
+        places = roster.places()
+        indexes = roster.indexes()
+        moves = self._checked(moves, places, indexes)
         before = self._tables()
         used = {r.get_int("toWX") for r in roster.db.get_table(f.ROSTERS).records}
         keys = (n for n in count() if n not in used)  # every row has a number of its own
-        rows = {move["player"]: self._leave(move, keys, notes) for move in moves}
+        rows = {move["player"]: self._leave(move, places, indexes, keys, notes) for move in moves}
         self._arrive(moves, rows, notes)
         bios = [write for move in moves for write in self._bio_writes(move, rows[move["player"]])]
         for record, code, _, new in bios:
             record.set(code, str(new))
-        self._update(moves)
-        for team in sorted({move["from"] for move in moves} - {None}):
+        for team in sorted({team for move in moves for team in (move["from"], move["to"])} - {None}):
             roster.fill_lines(team)
         self._update(moves)
         self.done = [*self.done, {
@@ -85,7 +86,7 @@ class Transactions:
         self.done.pop()
         self._update(entry["moves"])
 
-    def _checked(self, moves):
+    def _checked(self, moves, places, indexes):
         roster, clubs, found = self.roster, self.clubs(), []
         if not isinstance(moves, list) or not moves:
             raise EditError("Choose the players to move.")
@@ -98,22 +99,22 @@ class Transactions:
                 raise EditError("Players can only be moved between clubs and free agency.")
             if start is None and self.club_of(pid) is not None:
                 raise EditError(f"{name} isn't a free agent.")
-            if start is not None and not roster.team_rows(pid, start):
+            if start is not None and (pid, start) not in places:
                 raise EditError(f"{name} isn't on that team.")
-            if end is not None and roster.team_rows(pid, end):
+            if end is not None and (pid, end) in places:
                 raise EditError(f"{name} is already on that team.")
-            if roster.index_of(pid) is None:
+            if pid not in indexes:
                 raise EditError(f"{name} isn't in the roster's player index, so no team can have them.")
             found.append({"player": pid, "from": start, "to": end})
         if len({move["player"] for move in found}) < len(found):
             raise EditError("A player can only move once at a time.")
         return found
 
-    def _leave(self, move, keys, notes):
+    def _leave(self, move, places, indexes, keys, notes):
         """Takes the player off their club or the free agents. Returns their row."""
         roster, pid = self.roster, move["player"]
         table, free = roster.db.get_table(f.ROSTERS), roster.db.get_table(f.FREE_AGENTS)
-        index = roster.index_of(pid)
+        index = indexes[pid]
         roster.db.replace_records(free, [r for r in free.records if r.get_int("XSWT") != index])
         if move["from"] is None:
             row = roster.db.new_record(table)
@@ -121,7 +122,7 @@ class Transactions:
                                 "sVRt": roster.find(pid).get_int("sVRt")}.items():
                 row.set(code, str(value or 0))
             return row
-        row = roster.team_rows(pid, move["from"])[0]
+        row = places[pid, move["from"]]
         roster.db.replace_records(table, [r for r in table.records if r is not row])
         letter = f.CAPTAINCY.get(row.get_int("mCcl"))
         if letter:
@@ -148,7 +149,8 @@ class Transactions:
             taken = {r.get_int("sVRt") for r in table.records if r.get_int("dXSB") == team}
             number = row.get_int("sVRt")
             if number in taken:
-                new = min((n for n in range(1, TOP_NUMBER + 1) if n not in taken),
+                lowest = 1 if roster.is_goalie(pid) else 2  # skaters hardly ever wear 1
+                new = min((n for n in range(lowest, TOP_NUMBER + 1) if n not in taken),
                           key=lambda n: (abs(n - number), n), default=number)
                 notes.append(f"{roster.full_name(pid)} wears {new} now, because {number} was taken.")
                 row.set("sVRt", str(new))

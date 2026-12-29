@@ -46,7 +46,7 @@ Countless other modders who surely contributed in some way, I just didn’t dire
 
 ## New editor (in progress)
 
-An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and team lines can be edited. The rest of the team data and arenas can only be looked at so far.
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and team lines can be edited, and players can change teams. The rest of the team data and arenas can only be looked at so far.
 
 - Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
@@ -72,6 +72,13 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Pick a player in a spot's list, or drag one from the team's players. Dragging one spot onto another swaps the two.
 - The game's own teams dress 18 skaters and 2 goalies. Putting a scratched player in a spot dresses them, and whoever loses their last spot sits out if that makes one too many.
 - Fill empty spots and Auto lines go by estimated overall and position.
+
+**Transactions.** This tab trades players between two teams, releases them to free agency and signs free agents. Check players on either side, and they go to the other.
+- Only a player's club changes. National and all-star teams keep them, and aren't in the team lists.
+- Whoever moves loses their C or A and their spots in the lines, and the best players who fit take the empty spots of both teams. Someone new sits out if their team has no empty spots, until you put them in the lines.
+- If a number is taken, the player gets the nearest free one.
+- The original 30 NHL teams get the player's rights and a contract of at least a year. A released player loses their rights and contract, but keeps their last salary.
+- Undo last takes back the latest move, lines included, until you open a roster. It can't once lines, numbers or contracts it touched were changed.
 
 **Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
 
