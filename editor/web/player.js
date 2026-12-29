@@ -600,23 +600,161 @@ function goalieEquipment(page, items) {
   const copyable = [...items, "customColors", "customStick", "keepGear", "keepStick"]
     .filter((key) => about(page, key)).map((key) => [key, about(page, key).label]);
   const flags = (keys) => el("div", { class: "row-buttons" }, keys.map((key) => control(page, key)));
+  const shown = goaliePreview(page);
+  const parts = Object.entries(PARTS).filter(([part]) => valueOf(page, `color:${part}:0`) !== undefined);
+  const chosen = chosenZone(page, parts);
   return [
     el("div", { class: "row-buttons top" }, copyButtons(page, [...copyable, ["colors", "Colors"]])),
     fieldsOf(page, items.filter((key) => key !== "neck").map(line)), gearPictures(page, "goalie", items),
     flags(["neck", "keepGear", "keepStick"]),
-    box("Colors", flags(["customColors", "customStick"]),
-      el("div", { class: "groups" }, Object.entries(PARTS).map(([part, title]) => el("div", { class: "zones" }, el("h3", {}, title),
-        Array.from({ length: schema.colorZones[part] }, (_, i) => zone(page, part, i)))))),
+    box("Colors", flags(["customColors", "customStick"]), shown?.node,
+      el("div", { class: "groups" }, parts.map(([part, title]) => el("div", { class: "zones" }, el("h3", {}, title),
+        Array.from({ length: schema.colorZones[part] }, (_, i) => zone(page, part, i, chosen, shown?.tint))))),
+      parts.length > 0 && [teamColors(page, parts, chosen), imageColors(page, chosen)]),
   ];
 }
 
-function zone(page, part, i) {
+/** The zone that gets the next team or image color. */
+function chosenZone(page, parts) {
+  const buttons = new Map();
+  let key = parts.length ? `color:${parts[0][0]}:0` : null;
+  return {
+    buttons,
+    get name() { return buttons.get(key)?.title || ""; },
+    pick(next) {
+      key = next;
+      buttons.forEach((button, each) => button.setAttribute("aria-pressed", String(each === key)));
+      this.changed.forEach((tell) => tell());
+    },
+    changed: [],
+    fill(color) { if (color !== valueOf(page, key)) sendEdit(page, { [key]: color }); },
+  };
+}
+
+function zone(page, part, i, chosen, tint) {
   const key = `color:${part}:${i}`;
   if (valueOf(page, key) === undefined) return null;
-  const input = el("input", { type: "color", "aria-label": `${PARTS[part]} zone ${i + 1}`,
+  const name = `${PARTS[part]} zone ${i + 1}`;
+  const input = el("input", { type: "color", "aria-label": name,
+    oninput: () => tint?.(key, input.value),
     onchange: () => sendEdit(page, { [key]: input.value }) });
   live(page, () => { input.value = valueOf(page, key); });
-  return el("label", {}, input, `Zone ${i + 1}`);
+  const button = el("button", { type: "button", title: name, "aria-pressed": String(part === "pads" && i === 0),
+    onclick: () => chosen.pick(key) }, `Zone ${i + 1}`);
+  chosen.buttons.set(key, button);
+  return el("div", { class: "zone" }, input, button);
+}
+
+/** Says which zone the next color goes to. */
+function target(chosen) {
+  const node = el("strong", {}, chosen.name);
+  chosen.changed.push(() => { node.textContent = chosen.name; });
+  return node;
+}
+
+/** White, gray and black, which stay as they are when gear gets team colors. */
+function isPlain(hex) {
+  const levels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return Math.max(...levels) - Math.min(...levels) < 24;
+}
+
+/** New colors for one part: each color in it becomes a team color, in turn. A part with none gets them from zone 2 on. */
+function inTeamColors(current, team) {
+  const own = [...new Set(current.filter((color) => !isPlain(color)))];
+  return own.length
+    ? current.map((color) => isPlain(color) ? color : team[own.indexOf(color) % team.length])
+    : current.map((color, i) => i ? team[(i - 1) % team.length] : color);
+}
+
+function teamColors(page, parts, chosen) {
+  const main = db.player.get(page.id)?.team;
+  const teams = [...new Set([main, ...Object.keys(page.data.jerseys).map(Number)])].map((id) => db.team.get(id)).filter(Boolean);
+  if (!teams.length) return null;
+  let team = teams[0];
+  const swatches = el("span", { class: "swatches" });
+  const show = () => swatches.replaceChildren(...["Primary", "Secondary"].map((title, i) => {
+    const button = el("button", { type: "button", onclick: () => chosen.fill(team.colors[i]) },
+      el("span", { class: "swatch" }), title);
+    button.firstChild.style.background = team.colors[i];
+    return button;
+  }));
+  show();
+  const apply = (list) => {
+    const changes = {};
+    for (const [part] of list) {
+      const keys = Array.from({ length: schema.colorZones[part] }, (_, i) => `color:${part}:${i}`);
+      inTeamColors(keys.map((key) => valueOf(page, key)), team.colors).forEach((color, i) => { changes[keys[i]] = color; });
+    }
+    sendEdit(page, changes);
+  };
+  const select = el("select", { "aria-label": "Team", onchange: () => { team = teams[select.selectedIndex]; show(); } },
+    teams.map((t) => el("option", {}, t.name)));
+  return el("div", { class: "color-source" }, el("h3", {}, "Team colors"),
+    el("div", { class: "row-buttons" }, teams.length > 1 ? select : el("span", {}, team.name), swatches,
+      el("span", { class: "quiet" }, "for ", target(chosen))),
+    el("div", { class: "row-buttons" },
+      parts.map(([part, title]) => el("button", { type: "button", onclick: () => apply([[part]]) }, `Recolor ${title.toLowerCase()}`)),
+      el("button", { type: "button", onclick: () => apply(parts) }, "Recolor all")),
+    el("p", { class: "quiet" }, "Recoloring keeps white, gray and black as they are."));
+}
+
+let colorImage = null; // kept from player to player
+
+/** A picture from the person's computer. Clicking it gives the chosen zone that color. It never leaves the window. */
+function imageColors(page, chosen) {
+  const canvas = el("canvas", { class: "color-image", hidden: true, role: "img", "aria-label": "Your image. Click a color in it." });
+  const under = el("span", { class: "swatch" });
+  const hint = el("p", { class: "quiet", hidden: true }, under, "Click a color in the image for ", target(chosen), ".");
+  const problem = el("p", { class: "texture-none", role: "status" });
+  const pen = canvas.getContext("2d", { willReadFrequently: true });
+  const show = () => {
+    canvas.hidden = hint.hidden = !colorImage;
+    if (!colorImage) return;
+    const scale = Math.min(1, 1200 / Math.max(colorImage.width, colorImage.height));
+    canvas.width = Math.max(1, Math.round(colorImage.width * scale));
+    canvas.height = Math.max(1, Math.round(colorImage.height * scale));
+    pen.drawImage(colorImage, 0, 0, canvas.width, canvas.height);
+  };
+  const open = async (file) => {
+    if (!file) return;
+    try {
+      colorImage = await createImageBitmap(file);
+      problem.textContent = "";
+    } catch {
+      problem.textContent = `${file.name || "That"} isn't an image this window can open.`;
+    }
+    show();
+  };
+  /** The average of a few pixels, so one odd pixel doesn't decide. Null on a see-through spot. */
+  const colorAt = (event) => {
+    const area = canvas.getBoundingClientRect();
+    const x = Math.floor((event.clientX - area.left) / area.width * canvas.width);
+    const y = Math.floor((event.clientY - area.top) / area.height * canvas.height);
+    const { data } = pen.getImageData(x - 1, y - 1, 3, 3);
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      count++;
+      sum.forEach((_, c) => { sum[c] += data[i + c]; });
+    }
+    return count ? `#${sum.map((v) => Math.round(v / count).toString(16).padStart(2, "0")).join("")}` : null;
+  };
+  canvas.onpointermove = (event) => { under.style.background = colorAt(event) || "none"; };
+  canvas.onclick = (event) => { const color = colorAt(event); if (color) chosen.fill(color); };
+  const input = el("input", { type: "file", accept: "image/*", hidden: true, onchange: () => { open(input.files[0]); input.value = ""; } });
+  const node = el("div", { class: "color-source" }, el("h3", {}, "Colors from an image"),
+    el("div", { class: "row-buttons" }, el("button", { type: "button", onclick: () => input.click() }, "Choose image…"), input,
+      el("span", { class: "quiet" }, "or drop one here, or paste with Ctrl+V")),
+    hint, canvas, problem);
+  node.addEventListener("dragover", (event) => event.preventDefault());
+  node.addEventListener("drop", (event) => { event.preventDefault(); open(event.dataTransfer.files[0]); });
+  document.onpaste = (event) => {
+    const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
+    if (node.isConnected && file) open(file);
+  };
+  show();
+  return node;
 }
 
 // ── Career Data ────────────────────────────────────────────────────────────

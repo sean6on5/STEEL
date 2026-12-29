@@ -152,6 +152,24 @@ class GameFilesTest(unittest.TestCase):
         self.assertEqual(color_of(game.picture("pads", 1)), (0, 255, 0, 255))
         self.assertEqual(color_of(game.picture("pads", 2)), (0, 0, 255, 255))
 
+    def test_layers_for_the_3d_models(self):
+        path = "rendering/blocker/{}blocker_{}_5_{}.rpsgl"
+        for part, color in (("0_dm", RED), ("0_tm", RED), ("1_tm", RED), ("2_tm", RED)):
+            for size in ("fe", ""):
+                self.put(self.original, path.format(size, 1, part), rpsgl({"a": (32 if size else 16, color)}))
+        sizes = lambda: [layer.width for layer in self.game().layers("blocker", 5, 1)]
+        self.assertEqual(sizes(), [32] * 4)
+        self.assertIsNone(self.game().layers("blocker", 5, 0))
+        self.assertIsNone(self.game().layers("skate", 5))
+        # New gear in the mod with fewer masks doesn't get the last one of what it replaced.
+        for part in ("0_dm", "0_tm", "1_tm"):
+            self.put(self.mod, path.format("", 1, part), rpsgl({"a": (16, BLUE)}))
+        self.assertEqual(sizes(), [16] * 3)
+        # One changed mask leaves the others in place.
+        for part in ("0_dm", "0_tm"):
+            (self.mod / path.format("", 1, part)).unlink()
+        self.assertEqual(sizes(), [16] * 4)
+
     def test_masks(self):
         self.put(self.mod, "rendering/goaliehelmet/goaliehelmet_0_12_cm.rpsgl", rpsgl({"a": (16, RED)}))
         game = self.game()

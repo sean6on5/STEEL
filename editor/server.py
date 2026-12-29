@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, career_tool, fhm_import, gear
+from . import APP_NAME, career_tool, fhm_import, gear, images, models
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -28,6 +28,7 @@ WEB = Path(__file__).parent / "web"
 STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
+    "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -418,6 +419,10 @@ def make_server(editor, port=0):
                 self._picture(path.split("/")[2:])
             elif path.startswith("/api/texture/"):
                 self._texture(path.split("/")[3:])
+            elif path.startswith("/api/model/"):
+                self._model(path.removeprefix("/api/model/"))
+            elif path.startswith("/api/layers/"):
+                self._layers(path.removeprefix("/api/layers/"))
             elif path.startswith("/api/"):
                 query = {key: values[0] for key, values in parse_qs(url.query).items()}
                 self._answer(lambda: self._get(unquote(path).split("/")[2:], query))
@@ -446,6 +451,25 @@ def make_server(editor, port=0):
                            headers=[("X-Texture", f"{found.kind} {found.width} {found.height}")])
             else:
                 self._error(404, "No preview for this one.")
+
+        def _model(self, name):
+            m = re.fullmatch(r"([a-z]+)(?:_([01]))?", name)
+            found = models.packed(m[1], int(m[2] or 0)) if m else None
+            if found:
+                self._send(200, found[1], "application/octet-stream", headers=[("X-Corners", str(found[0]))])
+            else:
+                self._error(404, "There is no 3D model for this.")
+
+        def _layers(self, name):
+            """Every size of every layer, one after the other. The header says what they are."""
+            m = re.fullmatch(r"([a-z]+)(?:_([01]))?/([0-9]{1,9})", name)
+            found = editor.game.layers(m[1], int(m[3]), int(m[2] or 0)) if m else None
+            if found and all(texture.kind in images.BLOCKS for texture in found):
+                about = [[t.kind, t.width, t.height, 1 + len(t.copies)] for t in found]
+                self._send(200, b"".join(t.pixels for whole in found for t in (whole, *whole.copies)),
+                           "application/octet-stream", headers=[("X-Layers", json.dumps(about))])
+            else:
+                self._error(404, "Your game files don't have the textures for this.")
 
         def _get(self, parts, query):
             match parts:

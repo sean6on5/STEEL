@@ -60,6 +60,11 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
 - New files are noticed when you open a roster or reload the window.
 
+**Goalie gear in 3D.** The Equipment tab of a goalie shows the pads, blocker and trapper in the goalie's own colors. Drag to turn them.
+- It needs the game folders for the textures, and the models in `equipment models/goalie`: `goaliepad_0.rx2`, and `blocker_0_0.rx2`, `blocker_1_0.rx2`, `trapper_0_0.rx2` and `trapper_1_0.rx2` for the left (0) and right (1) hand.
+- Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top.
+- Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
+
 **What it reads from this folder**
 - `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
 - `audio.txt` and `audiocustom.txt`: the names the announcer can say, for the Name Audio list.

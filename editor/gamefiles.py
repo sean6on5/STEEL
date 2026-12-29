@@ -40,6 +40,14 @@ DYED = {
     "gloves": ("rendering/glove/glove_{}_0_dm", "rendering/glove/glove_{}_{}_tm"),
     "helmet": ("rendering/helmet/helmet_0_{}_0_dm", "rendering/helmet/helmet_0_{}_tm"),
 }
+# Goalie gear as it goes on the 3D models. The first {} of blockers and trappers is the hand. Files that start with
+# "fe" are the same pictures twice as large, for the menus.
+MODELED = {
+    "pads": "rendering/goaliepad/{}goaliepad_{}_{}",
+    "blocker": "rendering/blocker/{}blocker_{}_{}_{}",
+    "trapper": "rendering/trapper/{}trapper_{}_{}_{}",
+}
+MOST_MASKS = 3
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",
     "skate": "rendering/skate/texlib_{}",
@@ -273,11 +281,49 @@ class GameFiles:
             return "worn", [worn]
         if kind in DYED and (not menu or self._remade(kind, number)):
             details, mask = DYED[kind]
-            files = [self._file(details.format(number), TEXTURES),
-                     *(self._file(mask.format(number, i), TEXTURES) for i in range(3 if mask.count("{}") == 2 else 1))]
-            if files[0] and files[1]:
-                return "dyed", [file for file in files if file]
+            masks = self._masks([mask.format(number, i) for i in range(MOST_MASKS if mask.count("{}") == 2 else 1)])
+            details = self._file(details.format(number), TEXTURES)
+            if details and masks:
+                return "dyed", [details, *masks]
         return ("menu", [menu]) if menu else None
+
+    def _masks(self, paths):
+        """The color masks of one item, up to the first that is missing. A mod that brings its own first mask
+        may need fewer than the original, whose other masks then belong to different gear."""
+        found = []
+        for path in paths:
+            file = self._file(path, TEXTURES)
+            if not file or found and self._is_loose_mod(found[0]) and not self._is_mod(file):
+                break
+            found.append(file)
+        return found
+
+    def _is_mod(self, file):
+        return any(kind == "mod" and place is file[0] for kind, place in self.places)
+
+    def _is_loose_mod(self, file):
+        return isinstance(file[0], _Loose) and self._is_mod(file)
+
+    def layers(self, kind, number, side=0):
+        """The details and then the color masks of goalie gear, for its 3D model, or None."""
+        if kind not in MODELED:
+            return None
+        def path(size, end):
+            return MODELED[kind].format(size, *(() if kind == "pads" else (side,)), number, end)
+        sets = []
+        for size in ("fe", ""):
+            details = self._file(path(size, "0_dm"), TEXTURES)
+            masks = self._masks([path(size, f"{i}_tm") for i in range(MOST_MASKS)])
+            if details and masks:
+                sets.append([details, *masks])
+        # The large ones, unless the mod only changed the small ones.
+        sets.sort(key=lambda files: -any(map(self._is_loose_mod, files)))
+        for files in sets:
+            try:
+                return [images.read(archives.unpack(place.read(folder, name))) for place, folder, name in files]
+            except (OSError, ValueError, IndexError, struct.error):
+                continue
+        return None
 
     def _remade(self, kind, number):
         """Whether the mod changed gear but left the original's menu picture of it, which now shows something else."""

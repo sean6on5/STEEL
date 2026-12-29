@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date
 
 from . import fields as f
-from . import gear
+from . import gear, models
 from . import player_form as form
 from .dbfile import DbFile
 from .overall import estimate
@@ -275,6 +275,7 @@ class Roster:
                       **self._team_lists(), **self._worn_lists(pictures)},
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
+            "models": models.available(),
             "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
             "faces": sorted(gear.faces()),
             "heads": self._real_heads(pictures),
