@@ -1,7 +1,8 @@
 """Reads the game's models of what players wear, for the 3D preview.
 
 They sit beside the editor in equipment models. In goalie are goaliepad_0.rx2, goaliestick_0_2.rx2, and one
-blocker and trapper for each hand, such as blocker_0_0.rx2 and blocker_1_0.rx2. In player are glove_0.rx2,
+blocker and trapper for each hand, such as blocker_0_0.rx2 and blocker_1_0.rx2, and a mask and cage for each
+mask style, such as helmet_6_2.rx2 and cage_6_0_2.rx2. In player are glove_0.rx2,
 playerstick_0_2.rx2, playerskate_2.rx2, and a model for each helmet, such as helmet_6_2.rx2.
 Smaller parts are models of their own, such as the tape on a stick. Those are read from the game's files,
 which also works with the PS3's .rpsgl models.
@@ -15,10 +16,10 @@ from array import array
 from .gear import HOME
 
 FOLDER = "equipment models"
-# {} is the hand, or the helmet's number.
+# {} is the hand, or the number of the helmet or mask style.
 FILES = {
     "pads": "goalie/goaliepad_0", "blocker": "goalie/blocker_{}_0", "trapper": "goalie/trapper_{}_0",
-    "stick": "goalie/goaliestick_0_2",
+    "stick": "goalie/goaliestick_0_2", "mask": "goalie/helmet_{}_2", "cage": "goalie/cage_{}_0_2",
     "gloves": "player/glove_0", "helmet": "player/helmet_{}_2", "skates": "player/playerskate_2",
     "playerstick": "player/playerstick_{}_2",
 }
@@ -142,20 +143,31 @@ def _read_ps3(data):
     if len(parts) != 1:
         raise ModelError("another kind of model")
     part, = parts
-    total, order = struct.unpack_from(">HH", data, part + 0x18)
-    order_size, = struct.unpack_from(">H", data, part + 0x24)
-    corner_size, = struct.unpack_from(">H", data, part + 0x2C)
-    bones_size, = struct.unpack_from(">H", data, part + 0x50)
-    start = part + 0xA0
-    if not total or corner_size < total * 12 or order % 3:
+    # Large models are cut into pieces. The facts about them all come first, then what they're made of.
+    pieces, = struct.unpack_from(">I", data, part + 8)
+    if not 0 < pieces < 64:
         raise ModelError("another kind of model")
-    triangles = _ps3_triangles(data, start, order // 3)
-    if max(triangles, default=0) >= total:
-        raise ModelError("damaged")
-    # Positions count from the model's own corner, in steps of 1/16384.
-    moved = struct.unpack_from(">3i", data, start + order_size + corner_size + bones_size)
-    spots = [tuple((v + m) / 16384 for v, m in zip(struct.unpack_from(">3H", data, start + order_size + i * 12), moved))
-             for i in range(total)]
+    start = part + 0x10 + pieces * 0x90
+    spots, spread, triangles = [], [], array("H")
+    for about in range(part + 0x10, part + 0x10 + pieces * 0x60, 0x60):
+        total, order = struct.unpack_from(">HH", data, about + 0x08)
+        order_size, = struct.unpack_from(">H", data, about + 0x14)
+        corner_size, = struct.unpack_from(">H", data, about + 0x1C)
+        bones_size, = struct.unpack_from(">H", data, about + 0x40)
+        if not total or corner_size < total * 12 or order % 3 or len(spots) + total > STOP:
+            raise ModelError("another kind of model")
+        own = _ps3_triangles(data, start, order // 3)
+        if max(own, default=0) >= total:
+            raise ModelError("damaged")
+        triangles.extend(n + len(spots) for n in own)
+        # Positions count from the piece's own corner, in steps of 1/16384.
+        start += order_size
+        moved = struct.unpack_from(">3i", data, start + corner_size + bones_size)
+        spots += [tuple((v + m) / 16384 for v, m in zip(struct.unpack_from(">3H", data, start + i * 12), moved))
+                  for i in range(total)]
+        spread += [struct.unpack_from(">2e", data, places + i * 4) for i in range(total)]
+        start += corner_size + bones_size + 0x40
+        places += (total * 4 + 15) // 16 * 16
     # The way each corner faces is worked out from the triangles around it.
     facing = {}
     for i in range(0, len(triangles), 3):
@@ -168,7 +180,7 @@ def _read_ps3(data):
     for i, spot in enumerate(spots):
         way = facing.get(spot, (0, 0, 0))
         length = sum(v * v for v in way) ** 0.5 or 1
-        corners.extend((*spot, *(v / length for v in way), *struct.unpack_from(">2e", data, places + i * 4)))
+        corners.extend((*spot, *(v / length for v in way), *spread[i]))
     return corners, triangles
 
 
@@ -190,7 +202,7 @@ def _one_of_pair(corners, triangles, side):
 
 def packed(kind, which=0, home=HOME):
     """(number of corners, the corners and triangles as little-endian bytes), or None if there is no model.
-    `which` is 0 for the left hand and 1 for the right, or the number of a helmet."""
+    `which` is 0 for the left hand and 1 for the right, or the number of a helmet or mask style."""
     if kind not in FILES:
         return None
     try:

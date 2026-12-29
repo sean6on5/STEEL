@@ -51,7 +51,8 @@ MODELED = {
 HANDED = ("blocker", "trapper")
 ONE_MASK = {"stick": "goaliestick", "helmet": "helmet"}  # gear with three colors, and its name in DYED
 MOST_MASKS = 3
-# Models of smaller parts. {} is the hand, for a skate's tongue how it's worn, and for a chin strap the helmet.
+# Models of smaller parts. {} is the hand, for a skate's tongue how it's worn, and for a chin strap the helmet,
+# and for the parts of a mask its style.
 # Visors have the helmet and then the style.
 PARTS = {
     "blade": "rendering/goaliestick/goaliesticktape_0_2",
@@ -61,6 +62,9 @@ PARTS = {
     "laces": "rendering/skate/skatelace_2",
     "chinstrap": "rendering/helmet/chinstrap_{}_2",
     "visor": "rendering/helmet/visor_{}_{}_2",
+    "mask": "rendering/goaliehelmet/helmet_{}_2",
+    "cage": "rendering/goaliehelmet/cage_{}_0_2",
+    "neck": "rendering/goaliehelmet/throatprotector_{}_0_2",
 }
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",
@@ -306,9 +310,7 @@ class GameFiles:
         if kind == "card":
             return next((("menu", [(place, *cards[number])]) for place, cards in self._cards if number in cards), None)
         if kind == "mask":
-            style, paint = number
-            file = self._file(MASK.format(style, paint), TEXTURES) or (
-                self._file(MASK.format(SAME_PAINT[style], paint), TEXTURES) if style in SAME_PAINT else None)
+            file = self._mask_paint(*number)
             return ("worn", [file]) if file else None
         menu = kind in MENU and self._file(MENU[kind].format(number), (".big",))
         worn = kind in WORN and self._file(WORN[kind].format(number), TEXTURES)
@@ -321,6 +323,10 @@ class GameFiles:
             if details and masks:
                 return "dyed", [details, *masks]
         return ("menu", [menu]) if menu else None
+
+    def _mask_paint(self, style, paint):
+        return self._file(MASK.format(style, paint), TEXTURES) or (
+            self._file(MASK.format(SAME_PAINT[style], paint), TEXTURES) if style in SAME_PAINT else None)
 
     def _masks(self, paths):
         """The color masks of one item, up to the first that is missing. A mod that brings its own first mask
@@ -346,7 +352,11 @@ class GameFiles:
         return self._bytes(file) if file else None
 
     def layers(self, kind, number, side=0):
-        """The details and then the color masks of gear, for its 3D model, or None."""
+        """The details and then the color masks of gear, for its 3D model, or None. `side` is the hand of a blocker
+        or trapper, or the style of a goalie's mask."""
+        if kind == "mask":
+            file = self._mask_paint(side, number)
+            return self._pictures([[file]] if file else [])
         if kind in READY:
             file = self._file(READY[kind].format(number), TEXTURES)
             return self._pictures([[file]] if file else [])

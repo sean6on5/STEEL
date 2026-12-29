@@ -198,6 +198,8 @@ class GameFilesTest(unittest.TestCase):
         self.put(self.mod, "rendering/goaliehelmet/goaliehelmet_0_12_cm.rpsgl", rpsgl({"a": (16, RED)}))
         game = self.game()
         self.assertEqual(game.available()["mask"], ["0_12", "8_12"])
+        self.assertEqual(len(game.layers("mask", 12, 0)), 1)
+        self.assertIsNone(game.layers("mask", 12, 1))
         self.assertTrue(game.picture("mask", (8, 12)))
         self.assertIsNone(game.picture("mask", (1, 12)))
 

@@ -32,24 +32,29 @@ def rx2(corners, strip, helmet=False):
 SQUARE = [((x, y, 0.5), (0, -511, 511), (x * 65535, y * 65535)) for x in (0, 1) for y in (0, 1)]
 
 
-def ps3():
-    """A square of two triangles, 0 1 2 and 2 1 3. The second keeps two corners of the first."""
+def ps3(pieces=1):
+    """A square of two triangles, 0 1 2 and 2 1 3. The second keeps two corners of the first. A larger model has
+    several pieces, here each one to the right of the last."""
     order = struct.pack(">HHHBx", 0, 0, 1, 1) + bytes([0b00000000, 0b11010000]) + bytes(5)
     corners = b"".join(struct.pack(">3H6x", x * 16384, y * 16384, 8192) for x in (0, 1) for y in (0, 1))
     places = b"".join(struct.pack(">2e", x, y) for x in (0, 1) for y in (0, 1))
-    part, table = 0x270, 0x500
-    out = bytearray(0x600)
+    part, table = 0x270, 0x700
+    out = bytearray(0x800)
     out[:7] = models.PS3_MAGIC
     struct.pack_into(">I", out, 0x20, 1)
     struct.pack_into(">I", out, 0x30, table)
     struct.pack_into(">I", out, 0x44, len(out))
     struct.pack_into(">6I", out, table, part, 0, 0, 16, 7, models.PS3_PART)
-    struct.pack_into(">HH", out, part + 0x18, 4, 6)
-    struct.pack_into(">H", out, part + 0x24, len(order))
-    struct.pack_into(">H", out, part + 0x2C, len(corners))
-    body = order + corners + struct.pack(">3i", 16384, 0, -8192)
-    out[part + 0xA0:part + 0xA0 + len(body)] = body
-    return bytes(out) + places
+    struct.pack_into(">I", out, part + 8, pieces)
+    for i in range(pieces):
+        about = part + 0x10 + i * 0x60
+        struct.pack_into(">HH", out, about + 0x08, 4, 6)
+        struct.pack_into(">H", out, about + 0x14, len(order))
+        struct.pack_into(">H", out, about + 0x1C, len(corners))
+        body = order + corners + struct.pack(">3i", 16384 * (i + 1), 0, -8192) + bytes(0x34)
+        at = part + 0x10 + pieces * 0x90 + i * len(body)
+        out[at:at + len(body)] = body
+    return bytes(out) + places * pieces
 
 
 class ModelTest(unittest.TestCase):
@@ -70,6 +75,12 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(list(corners[-8:]), [2, 1, 0, 0, 0, -1, 1, 1])
         self.assertRaises(models.ModelError, models.read, ps3()[:0x300])
         self.assertRaises(models.ModelError, models.read, ps3()[:-4])
+
+    def test_ps3_in_pieces(self):
+        corners, triangles = models.read(ps3(3))
+        self.assertEqual(list(triangles), [n + i * 4 for i in range(3) for n in (0, 1, 2, 2, 1, 3)])
+        self.assertEqual([list(corners[i * 32 - 8:i * 32]) for i in (1, 2, 3)],
+                         [[x, 1, 0, 0, 0, -1, 1, 1] for x in (2, 3, 4)])
 
     def test_helmets(self):
         corners, triangles = models.read(rx2([(spot, way, (0.25, 1)) for spot, way, _ in SQUARE], [0, 1, 2], helmet=True))
@@ -93,11 +104,15 @@ class ModelTest(unittest.TestCase):
             (folder / "goaliepad_0.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
             (folder / "blocker_1_0.rx2").write_bytes(b"broken")
             (folder / "goaliestick_0_2.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
+            (folder / "helmet_3_2.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
+            (folder / "cage_6_0_2.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
             self.assertEqual(models.available(Path(home)), [
-                "pads", "blocker_1", "stick", "helmet_6", "helmet_110", "skates"])
+                "pads", "blocker_1", "stick", "mask_3", "cage_6", "helmet_6", "helmet_110", "skates"])
             count, data = models.packed("pads", home=Path(home))
             self.assertEqual((count, len(data)), (4, 4 * 32 + 3 * 2))
             self.assertIsNotNone(models.packed("helmet", 110, Path(home)))
+            self.assertIsNotNone(models.packed("cage", 6, Path(home)))
+            self.assertIsNone(models.packed("helmet", 3, Path(home)))
             self.assertIsNone(models.packed("helmet", 7, Path(home)))
             self.assertIsNone(models.packed("blocker", 1, Path(home)))
             self.assertIsNone(models.packed("trapper", 0, Path(home)))

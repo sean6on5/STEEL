@@ -226,6 +226,8 @@ const gear3d = (() => {
 const FRONT = { turn: -0.35, tilt: 0.2, zoom: 1 };
 const angle = { ...FRONT };
 const gearView = { goalie: "all", skater: "all" }; // kept from player to player
+// Only goalies from before masks have this style, such as Terry Sawchuk, and the game has no model for it.
+const NO_MASK = 8;
 const UNTURNED = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 // The game's exact tape colors aren't known.
 const TAPE = ["#222222", "#ececec", "#1f4fb5", "#c4202b", "#f0cf1d", "#1f8a45", "#ee7a1c", "#79bdea", "#f08bb4", "#6a3a9c"];
@@ -239,7 +241,7 @@ const upright = (seen) => {
 /** Gear in 3D, to turn around with the mouse. Null if there are no models for it, or this window can't draw it.
     `parts` has for each part { title, number, pieces }. `number` gives the one that's worn, and `pieces` the models
     it's made of: { model, skin, colors, plain, around, extra, pose, at }. `skin` is where its textures are, and an
-    `extra` piece may be missing. `ready` gets what the colors need, if that has to be asked for first. */
+    `extra` piece may be missing. `each` is the number of the model, for parts with several. `ready` gets what the colors need, if that has to be asked for first. */
 function gearPreview(page, who, parts, { ready, note } = {}) {
   const { canvas } = gear3d;
   const kinds = Object.keys(parts).filter((part) => parts[part].number() !== undefined);
@@ -277,10 +279,10 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
       const bad = pieces.find((piece) => !piece.extra && !works(piece));
       if (!bad) shown.push(...pieces.filter(works));
       else lacking.push(bad.shape ? `Your game files have no textures for ${part} #${parts[part].number()}.`
-        : `There is no model for ${part}${parts[part].each ? ` #${parts[part].number()}` : ""} in the equipment models folder.`);
+        : `There is no model for ${part}${parts[part].each ? ` #${parts[part].each()}` : ""} in the equipment models folder.`);
     }
     gear3d.forget(new Set(kinds.flatMap((part) => parts[part].pieces().filter((piece) => piece.skin).map((piece) => piece.skin.join("/")))));
-    missing.textContent = [...lacking, shown.length ? note?.(view) : ""].filter(Boolean).join(" ");
+    missing.textContent = [...lacking, shown.length || !lacking.length ? note?.(view) : ""].filter(Boolean).join(" ");
     canvas.hidden = !shown.length;
     canvas.setAttribute("aria-label", `3D preview: ${view === "all" ? "full set" : parts[view].title}`);
     redraw();
@@ -328,7 +330,7 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
   return { node, redraw };
 }
 
-/** What a goalie's pads, blocker, trapper and stick look like in their colors. Its `tint` shows a color that
+/** What a goalie's mask, pads, blocker, trapper and stick look like in their colors. Its `tint` shows a color that
     isn't chosen yet. */
 function goaliePreview(page) {
   const trying = {};
@@ -348,15 +350,25 @@ function goaliePreview(page) {
   // The stick is modeled lying flat. Here it stands on its edge below the rest, with the side of the blade to the
   // viewer. Its taped blade and knob are a model of their own.
   const lying = { pose: [1, 0, 0, 0, 0, -1, 0, 1, 0], at: [0, -0.68, 0] };
+  // Everything of a mask is drawn in its paint, and a little larger than it is.
+  const style = () => valueOf(page, "maskStyle") ?? 0;
+  const mask = () => {
+    const n = style();
+    if (n === NO_MASK) return [];
+    const worn = { around: `mask_${n}`, skin: [`mask_${n}`, valueOf(page, "mask")], pose: UNTURNED.map((v) => v * 1.25), at: [-0.66, 0.42, 0] };
+    return [{ ...worn, model: `mask_${n}` }, { ...worn, model: `cage_${n}`, extra: true },
+      ...(valueOf(page, "neck") ? [{ ...worn, model: `neck_${n}`, extra: true }] : [])];
+  };
   const shown = gearPreview(page, "goalie", {
+    mask: { title: "Mask", models: /^mask_/, each: style, number: () => valueOf(page, "mask"), pieces: mask },
     pads: { title: "Pads", models: /^pads$/, number: () => valueOf(page, "pads"),
       pieces: () => [{ model: "pads", skin: ["pads", valueOf(page, "pads")], colors: colors("pads"), pose: UNTURNED, at: [0, 0, 0] }] },
-    blocker: { title: "Blocker", models: /^blocker_/, number: () => valueOf(page, "blocker"), pieces: glove("blocker", -1.4, [0.68, 0.12, 0]) },
-    trapper: { title: "Trapper", models: /^trapper_/, number: () => valueOf(page, "trapper"), pieces: glove("trapper", -0.5, [0.64, 0.12, 0]) },
+    blocker: { title: "Blocker", models: /^blocker_/, number: () => valueOf(page, "blocker"), pieces: glove("blocker", -1.4, [0.68, -0.02, 0]) },
+    trapper: { title: "Trapper", models: /^trapper_/, number: () => valueOf(page, "trapper"), pieces: glove("trapper", -0.5, [0.64, -0.02, 0]) },
     stick: { title: "Stick", models: /^stick$/, number: () => valueOf(page, "goalieStick"), pieces: () => [
       { ...lying, model: "stick", skin: ["stick", valueOf(page, "goalieStick")], colors: colors("stick") },
       { ...lying, model: "blade", around: "stick", plain: () => TAPE[valueOf(page, "tape")] || TAPE[1], extra: true }] },
-  });
+  }, { note: (view) => style() === NO_MASK && ["all", "mask"].includes(view) ? "Mask style #8 has no model, so it is shown as no mask." : "" });
   return shown && { node: shown.node, tint(key, value) { trying[key] = value; shown.redraw(); } };
 }
 
@@ -389,7 +401,7 @@ function skaterPreview(page, team) {
   const lying = { at: [0, -0.38, 0] };
   const flat = () => hand() ? [1, 0, 0, 0, 0, 1, 0, -1, 0] : [1, 0, 0, 0, 0, -1, 0, 1, 0];
   return gearPreview(page, "skater", {
-    helmet: { title: "Helmet", models: /^helmet_/, each: true, number: () => valueOf(page, "helmet"), pieces: () => {
+    helmet: { title: "Helmet", models: /^helmet_/, each: () => valueOf(page, "helmet"), number: () => valueOf(page, "helmet"), pieces: () => {
       // A strap is drawn in the helmet's own texture. The lens is clear in a visor's texture, whatever its tint.
       const n = valueOf(page, "helmet");
       const worn = { around: `helmet_${n}`, skin: ["helmet", n], colors: colors("helmet"), pose: larger(upright(-0.6)), at: [-0.6, 0, 0] };

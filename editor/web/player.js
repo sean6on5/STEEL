@@ -616,7 +616,7 @@ function goalieEquipment(page, items) {
   const chosen = chosenZone(page, parts);
   return [
     el("div", { class: "row-buttons top" }, filters, copyButtons(page, [...copyable, ["colors", "Colors"]])),
-    fieldsOf(page, items.filter((key) => key !== "neck").map(line)), gearPictures(page, "goalie", shown ? ["mask"].filter((key) => items.includes(key)) : items),
+    fieldsOf(page, items.filter((key) => key !== "neck").map(line)), shown ? null : gearPictures(page, "goalie", items),
     flags(["neck", "keepGear", "keepStick"]),
     box("Colors", flags(["customColors", "customStick"]), shown?.node,
       el("div", { class: "groups" }, parts.map(([part, title]) => el("div", { class: "zones" }, el("h3", {}, title),
