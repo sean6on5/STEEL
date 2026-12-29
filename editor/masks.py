@@ -8,15 +8,16 @@ import os
 import shutil
 import struct
 
+from . import dxt
 from .dbfile import SaveError
-from .images import BLOCKS, ImageError, Texture, read
+from .images import BLOCKS, ImageError, read
 
 SIDE = 512
 COPIES = 9  # 256 by 256 down to 1 by 1
 LARGEST_FILE = 64 * 1024 * 1024
 PIXELS = 0x280  # where the picture starts
 NAME = 0x1A4
-WANTED = "Mask paints have to be 512 × 512, DXT1 (BC1), with mipmaps. Save it that way in Photoshop and import it again."
+WANTED = "Mask paints have to be 512 × 512, in DXT1, DXT3, DXT5 or uncompressed, with mipmaps. Save it that way in Photoshop and import it again."
 
 # The header up to the name, and what follows it. The words that depend on the name's length are filled in by header().
 _BEFORE = bytes.fromhex("""
@@ -55,7 +56,7 @@ def header(name):
 
 
 def from_dds(data, name):
-    """The .rpsgl for a .dds picture. Raises ImageError, with a message for the person, if the game can't use it."""
+    """The .rpsgl for a .dds picture of any format. Raises ImageError, with a message for the person, if the game can't use it."""
     if data[:4] != b"DDS ":
         raise ImageError("That isn't a DDS file.")
     try:
@@ -63,13 +64,14 @@ def from_dds(data, name):
     except ImageError as ex:
         what = "is damaged or incomplete" if str(ex) in ("damaged", "cut short") else "has a format or size the game's masks don't use"
         raise ImageError(f"That DDS {what}. {WANTED}") from ex
-    kind = "uncompressed" if picture.kind == "BGRA" else picture.kind
-    if (picture.kind, picture.width, picture.height) != ("DXT1", SIDE, SIDE):
-        raise ImageError(f"That DDS is {picture.width} × {picture.height}, {kind}. {WANTED}")
+    if (picture.width, picture.height) != (SIDE, SIDE):
+        raise ImageError(f"That DDS is {picture.width} × {picture.height}. {WANTED}")
     levels = [picture, *picture.copies]
     # The copies below 4 by 4 are one block each, like the 4 by 4 one. Some programs leave them out.
     if len(levels) < COPIES - 1:
         raise ImageError(f"That DDS has {'only some of its' if picture.copies else 'no'} mipmaps. {WANTED}")
+    picture = dxt.converted(picture, "DXT1")
+    levels = [picture, *picture.copies]
     pixels = b"".join(level.pixels for level in levels[:COPIES + 1])
     return header(name) + pixels + levels[-1].pixels * (COPIES + 1 - len(levels))
 
