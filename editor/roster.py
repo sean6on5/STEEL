@@ -58,8 +58,9 @@ def _color(record, codes):
 
 
 def _brand(name):
-    """The first word of a name in the game's lists, which writes most brands in capitals: VAUGHN V6 is Vaughn."""
-    word = name.split()[0]
+    """The first word of a name in the game's lists, which writes most brands in capitals: VAUGHN V6 is Vaughn.
+    SHER-WOOD is Sherwood in the lists in csv."""
+    word = name.split()[0].replace("SHER-WOOD", "SHERWOOD")
     return word.title().replace("'S", "'s") if len(word) > 3 and word.isupper() else word
 
 
@@ -278,7 +279,9 @@ class Roster:
             "lists": {**{name: self._with_new(gear.items(name), pictures.get(form.WORN_PICTURES.get(name))) for name in (
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},
-                      **self._team_lists(), **self._worn_lists(pictures, game.gear_names() if game else {})},
+                      **self._team_lists(), **self._worn_lists(
+                          pictures, game.gear_names() if game else {},
+                          {name: gear.items(name) for name in set(form.WORN_NAMES.values())})},
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
             "models": models.available(),
@@ -325,8 +328,9 @@ class Roster:
         known = {item["value"] for item in items}
         return items + [{"value": n, "label": f"#{n} (not in the lists)"} for n in numbers or [] if n not in known]
 
-    def _worn_lists(self, pictures, names):
-        """Goalie gear by name, then what has none by number, with how many goalies wear it and one of them as a hint."""
+    def _worn_lists(self, pictures, names, own=None):
+        """Goalie gear by name, then what has none by number, with how many goalies wear it and one of them as a hint.
+        `names` are the game's, and `own` the lists in csv, which go first."""
         rows = [(pid, r) for pid, r in self._gear[True].items() if pid in self._bios]
         best = {pid: self._overall(self._goalies.get(pid), 4) or 0 for pid, _ in rows}
         rows.sort(key=lambda row: -best[row[0]])
@@ -340,9 +344,12 @@ class Roster:
             for value, pid in values:
                 example.setdefault(value, self.full_name(pid))
             numbers = set(count) | set(have[name])
-            named = {n: label for n, label in names.get(form.WORN_PICTURES.get(name), {}).items() if n in numbers}
-            lists[name] = [{"value": n, "label": f"{label} (#{n})", "brand": _brand(label)}
-                           for n, label in sorted(named.items(), key=lambda item: item[1].lower())]
+            named = {n: {"label": label, "brand": _brand(label)}
+                     for n, label in names.get(form.WORN_PICTURES.get(name), {}).items()}
+            named.update((item["value"], item) for item in (own or {}).get(form.WORN_NAMES.get(name), []))
+            named = {n: item for n, item in named.items() if n in numbers}
+            lists[name] = [{**item, "value": n, "label": f"{item['label']} (#{n})"}
+                           for n, item in sorted(named.items(), key=lambda pair: (pair[1]["label"].lower(), pair[0]))]
             lists[name] += [{"value": n, "label": f"#{n}" + (
                 f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
                 for n in sorted(numbers - set(named) - {None})]
