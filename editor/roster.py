@@ -272,7 +272,7 @@ class Roster:
             "lists": {**{name: self._with_new(gear.items(name), pictures.get(form.WORN_PICTURES.get(name))) for name in (
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},
-                      **self._team_lists(), **self._worn_lists(pictures)},
+                      **self._team_lists(), **self._worn_lists(pictures, game.gear_names() if game else {})},
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
             "models": models.available(),
@@ -304,8 +304,8 @@ class Roster:
         known = {item["value"] for item in items}
         return items + [{"value": n, "label": f"#{n} (not in the lists)"} for n in numbers or [] if n not in known]
 
-    def _worn_lists(self, pictures):
-        """Goalie gear by number, with how many goalies wear it and one of them as a hint."""
+    def _worn_lists(self, pictures, names):
+        """Goalie gear by name, then what has none by number, with how many goalies wear it and one of them as a hint."""
         rows = [(pid, r) for pid, r in self._gear[True].items() if pid in self._bios]
         best = {pid: self._overall(self._goalies.get(pid), 4) or 0 for pid, _ in rows}
         rows.sort(key=lambda row: -best[row[0]])
@@ -319,9 +319,12 @@ class Roster:
             for value, pid in values:
                 example.setdefault(value, self.full_name(pid))
             numbers = set(count) | set(have[name])
-            lists[name] = [{"value": n, "label": f"#{n}" + (
+            named = {n: label for n, label in names.get(form.WORN_PICTURES.get(name), {}).items() if n in numbers}
+            lists[name] = [{"value": n, "label": f"{label} (#{n})"}
+                           for n, label in sorted(named.items(), key=lambda item: item[1].lower())]
+            lists[name] += [{"value": n, "label": f"#{n}" + (
                 f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
-                for n in sorted(numbers - {None})]
+                for n in sorted(numbers - set(named) - {None})]
         return lists
 
     def _real_heads(self, pictures):

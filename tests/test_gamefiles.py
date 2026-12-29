@@ -196,6 +196,14 @@ class GameFilesTest(unittest.TestCase):
              "National": "1940s", "International": "1950s"}))
         self.assertEqual(self.game().leagues(), {19: "1950s", 38: "1940s"})
 
+    def test_goalie_gear_names(self):
+        self.put(self.mod, "fe/loc/nhl_eng_us.db", language({"KOHO700": "My  Pads", "vaughnv6": "vaughnv6", "busch": "BUSCH®"}))
+        update = language({"koho700": "KOHO 700", "vaughnv6": "VAUGHN V6"})
+        (self.mod / "patch.big").write_bytes(eb({("fe/loc", "nhl_eng_us.db"): update}))
+        names = self.game().gear_names()
+        self.assertEqual((names["pads"], names["trapper"]), ({36: "My Pads", 79: "VAUGHN V6"},) * 2)
+        self.assertEqual(names["goaliestick"], {37: "BUSCH"})
+
     def test_folders(self):
         usrdir = self.original.parent / "BLUS31540" / "USRDIR"
         (usrdir / "rendering").mkdir(parents=True)

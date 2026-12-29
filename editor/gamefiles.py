@@ -71,6 +71,25 @@ LEAGUE_KEYS = {
     38: {"National": "National", "International": "International", "TXT_INTERNATIONAL": "International"},
 }
 
+# Keys for the names of goalie gear, by its number. The game has these lists in its program, EBOOT.BIN.
+PADS = {
+    11: "vaughnvelocityiceberg", 19: "vaughnvelocityv3", 22: "rbkpremiere3", 25: "vaughnpulse", 26: "vaughn7700",
+    34: "briansbeast", 36: "koho700", 38: "vaughnv4", 46: "vaughnvintage7600", 49: "vaughnvision9500",
+    52: "vaughnv47600lgcpro", 55: "rbkpremiere4", 59: "brianshseries", 60: "vaughn7800", 61: "vaughn7800diamond",
+    62: "vaughn7990", 64: "koho588", 65: "ccmextremeflexpro", 66: "briansgnetik", 67: "briansvintage",
+    69: "vaughnventuslt90", 70: "warriorritualg2", 74: "warriorritualg2euro", 75: "ccmretro", 76: "rbkxlt",
+    77: "bauersupremetotalonenxg", 78: "brianssubzero2", 79: "vaughnv6", 80: "ccmextremeflex2", 81: "briansgnetik2",
+    82: "bauerreactor9000", 83: "kohorevolution587", 84: "bauersupremetotalonenxgvintage", 85: "vaughnventuslt98",
+    86: "vaughnvintagestock", 87: "ccmgppremier", 88: "brianssubzero3",
+}
+GOALIE_STICKS = {
+    15: "sherwoodt100", 18: "kohogoalstick", 21: "vaughnvgs7600", 22: "vaughnvgs8800", 25: "brianszerogfoam",
+    28: "warriorritual", 30: "ccm500", 31: "briansgnetik", 35: "ccmretro", 36: "bauersupremetotalonenxg", 37: "busch",
+    38: "warriorswaggerprost", 39: "ccmextremeflex2pro", 40: "sherwoodgs360", 41: "sherwoodgs650", 43: "bauerreactor9000",
+}
+# Blockers and trappers have the numbers of the pads they go with.
+GEAR_KEYS = {"pads": PADS, "blocker": PADS, "trapper": PADS, "goaliestick": GOALIE_STICKS}
+
 
 class FolderError(Exception):
     """That folder can't be used. The message is written for the person."""
@@ -384,27 +403,38 @@ class GameFiles:
             return None
         return texture if texture.kind in images.BLOCKS else None
 
+    def _texts(self, keys):
+        """{key: text} from each language file, the mod's first."""
+        folder, _, name = LANGUAGE.rpartition("/")
+        for _, place in self.places:
+            if name in place.list(folder):
+                try:
+                    texts = language(archives.unpack(place.read(folder, name)), keys)
+                except (OSError, ValueError, IndexError, struct.error):
+                    continue
+                # Some files have the key itself, or most of it, where a text is missing.
+                texts = {key: " ".join(re.sub("[®™]", "", text).split()) for key, text in texts.items()}
+                yield {key: text for key, text in texts.items() if text and not key.endswith(text)}
+
     def leagues(self):
         """{number in fields.LEAGUES: name} for the leagues that a mod, or the original's language file, has renamed."""
-        for _, place in self.places:
-            folder, _, name = LANGUAGE.rpartition("/")
-            if name not in place.list(folder):
-                continue
-            try:
-                texts = language(archives.unpack(place.read(folder, name)),
-                                 [key for keys in LEAGUE_KEYS.values() for key in keys])
-            except (OSError, ValueError, IndexError, struct.error):
-                continue
-            names = {}
+        names = {}
+        for texts in self._texts([key for keys in LEAGUE_KEYS.values() for key in keys]):
             for group, keys in LEAGUE_KEYS.items():
-                for key, stock in keys.items():
-                    text = " ".join(re.sub("[®™]", "", texts.get(key, "")).split())
-                    # Some files have the key itself, or most of it, where a text is missing.
-                    if text and text != stock and not key.endswith(text):
-                        names[group] = text
-                        break
-            return names
-        return {}
+                if renamed := [texts[key] for key, stock in keys.items() if texts.get(key, stock) != stock]:
+                    names[group] = renamed[0]
+            break
+        return names
+
+    def gear_names(self):
+        """{kind of goalie gear: {number: name}}. The names of some gear are only in the title update's file."""
+        wanted, texts = {key for keys in GEAR_KEYS.values() for key in keys.values()}, {}
+        for found in self._texts(wanted):
+            texts = {**found, **texts}
+            if len(texts) == len(wanted):
+                break
+        return {kind: {number: texts[key] for number, key in keys.items() if key in texts}
+                for kind, keys in GEAR_KEYS.items()}
 
     def summary(self, kind):
         """What one of the folders has, for the start screen."""
