@@ -1,6 +1,6 @@
 """Finds pictures and names in the game's own files: the person's mod first, then the original game.
 
-Only mask paints are ever written, and only to the mod's folder. Each folder can be a USRDIR folder or the folder around it, from the PS3 or
+Only mask paints and the language file are ever written, and only to the mod's folder. Each folder can be a USRDIR folder or the folder around it, from the PS3 or
 Xbox 360 game, with its files loose, still in .big archives, or both.
 """
 
@@ -10,7 +10,9 @@ import struct
 from functools import lru_cache
 from pathlib import Path
 
+from .dbfile import _stamp
 from . import archives, images, masks
+from .loc import Loc
 
 KINDS = {"mod": "your mod", "original": "the original game"}
 TEXTURES = (".rpsgl", ".rx2")  # PS3 and Xbox 360
@@ -31,7 +33,18 @@ MENU = {
     "goaliestick": f"{ART}/createplayer/goaliestick/goaliestick{{}}",
     "gloves": f"{ART}/createplayer/gloves/gloves{{}}",
     "helmet": f"{ART}/createplayer/helmet/helmet{{}}",
+    "logo": f"{ART}/teamlogos/t{{}}",
 }
+JERSEY = f"{ART}/jerseys/jersey_{{}}_{{}}_{{}}"  # the cut, the art number and the variant
+# The game's own names, by the art abbreviation of a team, and by the numbers of a jersey.
+TEAM_KEYS = {
+    "NHLTeamName_{}": "Full name", "NHLCityName_{}": "City", "NHLTeamName_Abbr3_{}": "Abbreviation",
+    "TEAMLINE1_{}": "Name, line 1", "TEAMLINE2_{}": "Name, line 2", "TXT_NICKNAME_{}": "Nickname",
+    "TXT_NICKNAME_ALT_{}": "Short nickname", "NICKLINE1_{}": "Nickname, line 1", "NICKLINE2_{}": "Nickname, line 2",
+    "X_XLA_TEAM_{}": "X_XLA abbreviation",
+}
+RARE_KEYS = ("NICKLINE1_{}", "NICKLINE2_{}", "X_XLA_TEAM_{}")  # only some of the game's own teams have these
+JERSEY_KEY = "Vintage_{}_{}_{}"
 DYED = {
     "pads": ("rendering/goaliepad/goaliepad_{}_0_dm", "rendering/goaliepad/goaliepad_{}_{}_tm"),
     "blocker": ("rendering/blocker/blocker_0_{}_0_dm", "rendering/blocker/blocker_0_{}_{}_tm"),
@@ -193,51 +206,13 @@ def _places(root):
     return [place for update in updates if _is_game(update) for place in _places(update)] + found
 
 
-# ── Names ──────────────────────────────────────────────────────────────────
-
-def language(data, keys):
-    """The text for some keys, from one of the game's language databases. Keys match in any case."""
-    if data[:2] != b"DB":
-        raise ValueError("not a database")
-    tables, = struct.unpack_from(">I", data, 16)
-    start = 24 + tables * 8 + struct.unpack_from(">I", data, 28)[0]
-    size, = struct.unpack_from(">I", data, start + 8)
-    most, count = struct.unpack_from(">HH", data, start + 20)
-    records = start + 40 + data[start + 28] * 16
-    tree = records + most * size  # the texts follow it, packed with this Huffman tree
-
-    def text(offset, prefix):
-        at = tree + offset
-        length = int.from_bytes(data[at:at + prefix], "big")
-        at += prefix
-        out, bit = bytearray(), 0
-        while len(out) < length:
-            node = 0
-            while True:
-                side = data[at + (bit >> 3)] >> 7 - (bit & 7) & 1
-                bit += 1
-                node, letter = data[tree + node * 4 + side * 2], data[tree + node * 4 + side * 2 + 1]
-                if not node:
-                    out.append(letter)
-                    break
-        return out.decode("utf-8", errors="replace")
-
-    wanted = {key.lower(): key for key in keys}
-    lengths = {len(key) for key in keys}
-    found = {}
-    for i in range(count):
-        name, body = struct.unpack_from(">II", data, records + i * size)
-        if data[tree + name] in lengths and (key := wanted.get(text(name, 1).lower())):
-            found[key] = text(body, 2)
-    return found
-
-
 # ── Pictures ───────────────────────────────────────────────────────────────
 
 class GameFiles:
     """The mod and the original game together. Every picture comes from the mod if it has one."""
 
-    def __init__(self, mod=None, original=None):
+    def __init__(self, mod=None, original=None, loc=None):
+        """`loc` is the mod's language file if it's open already, with changes that aren't saved."""
         self.roots, self.problems = {}, {}
         self.places = []  # (kind, place), the ones to use first at the start
         for kind, path in (("mod", mod), ("original", original)):
@@ -247,6 +222,7 @@ class GameFiles:
                 self.problems[kind] = str(ex)
             if self.roots.get(kind):
                 self.places += [(kind, place) for place in _places(self.roots[kind])]
+        self._open_locs(loc)
         self._cards = [(place, self._card_files(place)) for _, place in self.places]
         self._draw = lru_cache(maxsize=600)(self._draw)
         self._remade = lru_cache(maxsize=None)(self._remade)
@@ -277,7 +253,7 @@ class GameFiles:
         with its textures, as the original's menus also have pictures of gear that isn't in the game."""
         found = {kind: set() for kind in (*MENU, *WORN)}
         dyed = {kind: [(set(), pattern) for pattern in patterns] for kind, patterns in DYED.items()}
-        masks = set()
+        masks, jerseys = set(), set()
         for _, place in self.places:
             for kind, pattern in MENU.items():
                 found[kind] |= {n for n, in self._numbers(place, pattern, (".big",))}
@@ -287,13 +263,15 @@ class GameFiles:
                 for part, pattern in parts:
                     part |= {n for n, *zone in self._numbers(place, pattern, TEXTURES) if not any(zone)}
             masks |= self._numbers(place, MASK, TEXTURES)
+            jerseys |= self._numbers(place, JERSEY, (".big",))
         for kind, parts in dyed.items():
             textured = set.intersection(*(part for part, _ in parts))
             found[kind] = textured if kind in GEAR_KEYS else found[kind] | textured
         masks |= {(style, paint) for style, other in SAME_PAINT.items() for used, paint in masks if used == other}
         return {**{kind: sorted(numbers) for kind, numbers in found.items() if numbers},
                 "card": sorted(set().union(*(cards for _, cards in self._cards))),
-                "mask": [f"{style}_{paint}" for style, paint in sorted(masks)]}
+                "mask": [f"{style}_{paint}" for style, paint in sorted(masks)],
+                "jersey": ["_".join(map(str, numbers)) for numbers in sorted(jerseys)]}
 
     def new_masks(self):
         """The masks, as (style, paint), that the mod has and the original game doesn't. Empty if that isn't known."""
@@ -322,6 +300,9 @@ class GameFiles:
         if kind == "mask":
             file = self._mask_paint(*number)
             return ("worn", [file]) if file else None
+        if kind == "jersey":
+            file = self._file(JERSEY.format(*number), (".big",))
+            return ("menu", [file]) if file else None
         menu = kind in MENU and self._file(MENU[kind].format(number), (".big",))
         worn = kind in WORN and self._file(WORN[kind].format(number), TEXTURES)
         if worn:
@@ -480,18 +461,45 @@ class GameFiles:
             return None
         return texture if texture.kind in images.BLOCKS else None
 
-    def _texts(self, keys):
-        """{key: text} from each language file, the mod's first."""
+    def _open_locs(self, loc):
+        """Reads the language files: [(kind, Loc)], the ones to use first at the start."""
+        self.locs = []
         folder, _, name = LANGUAGE.rpartition("/")
-        for _, place in self.places:
+        for kind, place in self.places:
             if name in place.list(folder):
                 try:
-                    texts = language(archives.unpack(place.read(folder, name)), keys)
+                    path = place.list(folder)[name] if isinstance(place, _Loose) else None
+                    stamp = path and _stamp(path)
+                    self.locs.append((kind, Loc(archives.unpack(place.read(folder, name)), path, stamp)))
                 except (OSError, ValueError, IndexError, struct.error):
-                    continue
-                # Some files have the key itself, or most of it, where a text is missing.
-                texts = {key: " ".join(re.sub("[®™]", "", text).split()) for key, text in texts.items()}
-                yield {key: text for key, text in texts.items() if text and not key.endswith(text)}
+                    pass
+        self.loc, root = loc, self.roots.get("mod")
+        if loc:
+            self.locs = [("mod", loc), *(pair for pair in self.locs if pair[0] != "mod" or pair[1].path != loc.path)]
+        elif self.locs and root:
+            kind, first = self.locs[0]
+            if kind == "mod" and first.path:
+                self.loc = first
+            else:  # the mod gets a file of its own, which starts as a copy
+                self.loc = Loc(first.data, str(root / folder / name))
+                self.locs.insert(0, ("mod", self.loc))
+
+    def original_loc(self):
+        return next((loc for kind, loc in self.locs if kind == "original"), None)
+
+    def editable_loc(self):
+        """The mod's language file."""
+        if not self.loc:
+            raise FolderError(self.problems.get("mod") or ("Neither game folder has the language file, " + LANGUAGE + "."
+                              if self.roots.get("mod") else "Choose the folder with your mod files first, under Game files."))
+        return self.loc
+
+    def _texts(self, keys):
+        """{key: text} from each language file, the mod's first."""
+        for _, loc in self.locs:
+            # Some files have the key itself, or most of it, where a text is missing.
+            texts = {key: " ".join(re.sub("[®™]", "", text).split()) for key, text in loc.find(keys).items()}
+            yield {key: text for key, text in texts.items() if text and not key.endswith(text)}
 
     def leagues(self):
         """{number in fields.LEAGUES: name} for the leagues that a mod, or the original's language file, has renamed."""
@@ -501,6 +509,23 @@ class GameFiles:
                 if renamed := [texts[key] for key, stock in keys.items() if texts.get(key, stock) != stock]:
                     names[group] = renamed[0]
             break
+        return names
+
+    def team_texts(self, art):
+        """[{"key", "what", "text"}] for the texts that go with an art abbreviation. The text is None if there is none."""
+        if not self.loc or not art:
+            return []
+        keys = {pattern.format(art): pattern for pattern in TEAM_KEYS}
+        found = self.loc.find(keys)
+        return [{"key": self.loc.spelled(key), "what": TEAM_KEYS[pattern], "of": pattern[:-3], "text": found.get(key)}
+                for key, pattern in keys.items() if key in found or pattern not in RARE_KEYS]
+
+    def jersey_names(self, jerseys):
+        """{"cut_art_variant": name} for jerseys that have a name of their own."""
+        keys = {JERSEY_KEY.format(*jersey.split("_")): jersey for jersey in jerseys}
+        names = {}
+        for texts in self._texts(keys):
+            names = {**{keys[key]: text for key, text in texts.items()}, **names}
         return names
 
     def gear_names(self):

@@ -167,3 +167,11 @@ TEAM_GEAR_COLORS = [
 # Teams.iIBl of the three junior leagues, and the Player Bios "CHL League" value of each.
 JUNIOR_LEAGUES = {20: 10, 27: 11, 31: 12}
 NO_JUNIOR_LEAGUE = 1
+
+# A team's jerseys, in the order the game lists them (tYnx). The team (mCXg) is Teams.vfEq.
+JERSEYS = "xjgw"
+# What the game calls a jersey (UuZg), and the keys of those names in its language file.
+JERSEY_CALLED = {0: "Home", 1: "Away", 2: "Alternate", 3: "2006-07 Home", 4: "2006-07 Away", 5: "2006-07 2nd Home",
+                 6: "Its own name"}
+HOME_JERSEY, OWN_NAME = 0, 6
+JERSEY_CUTS = {0: "Classic", 1: "Reebok Edge"}

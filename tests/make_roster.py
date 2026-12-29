@@ -6,7 +6,7 @@ from editor import career, lines, player_form
 from editor import fields as f
 from eadb import FTYPE_STRING, FTYPE_UINT, EAField
 
-TEXT = {"HdeP": 32, "QbMR": 32, "MFzJ": 32, "YmkJ": 48, "QNTI": 32, "xsnn": 8, "bAFc": 48, "bhQD": 48, "lyxL": 12}
+TEXT = {"HdeP": 32, "QbMR": 32, "MFzJ": 32, "YmkJ": 48, "QNTI": 32, "xsnn": 8, "bAFc": 48, "bhQD": 48, "lyxL": 12, "rbPR": 8}
 # Sizes that matter to a test. The rest are 24 bits, which holds anything.
 BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{code: 6 for code in player_form.TRAIT_SLOTS},
         **{code: 1 for code in (*lines.UNIT_OF, lines.DRESSED)}}
@@ -21,14 +21,15 @@ LAYOUT = {
     f.GOALIE_GEAR: ["wBIz", "mIUA", "sNrJ", "gcpj", "JOlt", *(code for zone in f.GOALIE_COLORS["pads"] for code in zone)],
     f.ROSTERS: ["dXSB", "XSWT", "sVRt", "mCcl", lines.DRESSED, *lines.UNIT_OF],
     f.FREE_AGENTS: ["XSWT"],
-    f.TEAM_GEAR: ["dXSB", "jJpM", "TKWL", "VhbR", "FccT", *(code for zone in f.TEAM_GEAR_COLORS for code in zone)],
+    f.TEAM_GEAR: ["vfEq", "dXSB", "jJpM", "TKWL", "VhbR", "FccT", *(code for zone in f.TEAM_GEAR_COLORS for code in zone)],
     f.TEAMS: ["vfEq", "YmkJ", "QNTI", "xsnn", "xMjj", "iIBl", "buDa", "ZXmA", "Mqej", "EUWQ", "XLfd",
-              "iCHm", "qEvF", *(code for codes in f.TEAM_MASKS.values() for code in codes)],
+              "iCHm", "qEvF", "lOnr", "rbPR", "erSL", "SqVn", "CsxT", "RREB", "OwTu", "CGMK", "kKYN", *(code for codes in f.TEAM_MASKS.values() for code in codes)],
+    f.JERSEYS: ["mCXg", "tYnx", "cVLR", "GDQL", "FccT", "ddOX", "UuZg", "Ughr", "yFSM", "JpWa", "aEfN", "tWcJ", "vInP"],
     f.ARENAS: ["vfEq", "bAFc", "bhQD", "wCAJ", "TiNo"],
 }
 
 
-def _table(codes, rows):
+def _table(codes, rows, room=0):
     fields, offset = [], 0
     for code in codes:
         bits = TEXT[code] * 8 if code in TEXT else BITS.get(code, 24)
@@ -39,7 +40,7 @@ def _table(codes, rows):
     size = -(-offset // 32) * 4
     out = bytearray(40)
     struct.pack_into(">I", out, 8, size)
-    struct.pack_into(">HH", out, 20, len(rows), len(rows))
+    struct.pack_into(">HH", out, 20, len(rows) + room, len(rows))
     out[28] = len(fields)
     for field in fields:
         out += struct.pack(">II", field.ftype, field.bit_offset)
@@ -49,7 +50,7 @@ def _table(codes, rows):
         for field in fields:
             field.write(raw, row.get(field.name, "" if field.name in TEXT else 0))
         out += raw
-    return out
+    return out + bytes(size * room)
 
 
 def _write(path, tables, tail=b""):
@@ -103,15 +104,20 @@ def write_roster(path, skip=()):
             {"dXSB": 1, "jJpM": 5, "FccT": 2, "VaOV": 1}, {"dXSB": 1, "jJpM": 5, "TKWL": 12, "VaOV": 2},
             {"dXSB": 1, "jJpM": 5, "VaOV": 3, "QnCG": 4, "IByh": 5, "CiDJ": 6}, {"dXSB": 1, "jJpM": 5, "VhbR": 1, "VaOV": 7},
             {"dXSB": 1, "jJpM": 8, "FccT": 4, "VaOV": 8}, {"dXSB": 1, "jJpM": 8, "FccT": 1, "VaOV": 9},
-            {"dXSB": 0, "jJpM": 5, "VaOV": 10}],
+            {"dXSB": 0, "jJpM": 5, "VaOV": 10}, {"vfEq": 7, "dXSB": 255}],
         f.TEAMS: [
-            {"vfEq": 0, "YmkJ": "Edmonton Oilers", "QNTI": "Edmonton", "xsnn": "EDM", "iIBl": 0, "buDa": 7,
+            {"vfEq": 0, "YmkJ": "Edmonton Oilers", "QNTI": "Edmonton", "xsnn": "EDM", "iIBl": 0, "buDa": 7, "lOnr": 11, "rbPR": "EDM", "erSL": 2,
              "ZXmA": 255, "Mqej": 102, "EUWQ": 3, "nNHq": 11, "qWuA": 137},
             {"vfEq": 1, "YmkJ": "Oulun Kärpät", "QNTI": "Oulu", "xsnn": "KÄR", "xMjj": 15, "iIBl": 16, "buDa": 99, "nNHq": 12, "qWuA": 11},
             {"vfEq": 2, "YmkJ": "SKA", "xMjj": 22, "iIBl": 48, "buDa": 7},
             {"vfEq": 174, "YmkJ": "Acadie-Bathurst Titan", "xsnn": "BAT", "iIBl": 27},
         ],
+        f.JERSEYS: [  # Edmonton's three, and the one of the second team
+            {"mCXg": 0, "tYnx": 1, "cVLR": 1, "GDQL": 11, "FccT": 1, "ddOX": 1, "UuZg": 1, "Ughr": 1, "yFSM": 1, "JpWa": 1},
+            {"mCXg": 0, "tYnx": 0, "cVLR": 1, "GDQL": 11, "yFSM": 1, "JpWa": 1},
+            {"mCXg": 0, "tYnx": 2, "GDQL": 11, "FccT": 4, "ddOX": 4, "UuZg": 6},
+            {"mCXg": 1, "cVLR": 1, "GDQL": 400, "yFSM": 1}],
         f.ARENAS: [{"vfEq": 7, "bAFc": "Northlands Coliseum", "bhQD": "Edmonton, AB", "wCAJ": 17100, "TiNo": 100}],
     }
-    tables = {name: _table(codes, rows[name]) for name, codes in LAYOUT.items() if name not in skip}
+    tables = {name: _table(codes, rows[name], 2 if name == f.JERSEYS else 0) for name, codes in LAYOUT.items() if name not in skip}
     return _write(path, tables, tail=b"\xdb" * 4)
