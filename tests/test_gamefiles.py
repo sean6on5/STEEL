@@ -161,6 +161,11 @@ class GameFilesTest(unittest.TestCase):
         self.assertEqual(sizes(), [32] * 4)
         self.assertIsNone(self.game().layers("blocker", 5, 0))
         self.assertIsNone(self.game().layers("skate", 5))
+        stick = "rendering/goaliestick/goaliestick_5_{}.rpsgl"
+        self.put(self.original, stick.format("dm"), rpsgl({"a": (16, RED)}))
+        self.assertIsNone(self.game().layers("stick", 5))
+        self.put(self.original, stick.format("tm"), rpsgl({"a": (16, RED)}))
+        self.assertEqual(len(self.game().layers("stick", 5)), 2)
         # New gear in the mod with fewer masks doesn't get the last one of what it replaced.
         for part in ("0_dm", "0_tm", "1_tm"):
             self.put(self.mod, path.format("", 1, part), rpsgl({"a": (16, BLUE)}))

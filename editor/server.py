@@ -454,7 +454,11 @@ def make_server(editor, port=0):
 
         def _model(self, name):
             m = re.fullmatch(r"([a-z]+)(?:_([01]))?", name)
-            found = models.packed(m[1], int(m[2] or 0)) if m else None
+            if name == "blade":
+                blade = editor.game.blade()
+                found = models.pack(blade) if blade else None
+            else:
+                found = models.packed(m[1], int(m[2] or 0)) if m else None
             if found:
                 self._send(200, found[1], "application/octet-stream", headers=[("X-Corners", str(found[0]))])
             else:

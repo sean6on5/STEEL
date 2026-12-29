@@ -48,6 +48,7 @@ MODELED = {
     "trapper": "rendering/trapper/{}trapper_{}_{}_{}",
 }
 MOST_MASKS = 3
+BLADE = "rendering/goaliestick/goaliesticktape_0_2"
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",
     "skate": "rendering/skate/texlib_{}",
@@ -323,8 +324,16 @@ class GameFiles:
     def _is_loose_mod(self, file):
         return isinstance(file[0], _Loose) and self._is_mod(file)
 
+    def blade(self):
+        """The model of a goalie stick's taped blade, as the game stores it, or None."""
+        file = self._file(BLADE, TEXTURES)
+        return self._bytes(file) if file else None
+
     def layers(self, kind, number, side=0):
         """The details and then the color masks of goalie gear, for its 3D model, or None."""
+        if kind == "stick":
+            details, mask = (self._file(path.format(number), TEXTURES) for path in DYED["goaliestick"])
+            return self._pictures([[details, mask]] if details and mask else [])
         if kind not in MODELED:
             return None
         def path(size, end):
@@ -337,6 +346,11 @@ class GameFiles:
                 sets.append([details, *masks])
         # The large ones, unless the mod only changed the small ones.
         sets.sort(key=lambda files: -any(map(self._is_loose_mod, files)))
+        return self._pictures(sets)
+
+    @staticmethod
+    def _pictures(sets):
+        """The textures in the first set of files that can be read, or None."""
         for files in sets:
             try:
                 return [images.read(archives.unpack(place.read(folder, name))) for place, folder, name in files]
