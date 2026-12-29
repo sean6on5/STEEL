@@ -273,7 +273,8 @@ class GameFiles:
         return {tuple(map(int, m.groups())) for m in map(shape.fullmatch, place.list(folder)) if m}
 
     def available(self):
-        """The numbers that have a picture, for each kind. Masks are listed as "style_paint"."""
+        """The numbers that have a picture, for each kind. Masks are listed as "style_paint". Goalie gear only counts
+        with its textures, as the original's menus also have pictures of gear that isn't in the game."""
         found = {kind: set() for kind in (*MENU, *WORN)}
         dyed = {kind: [(set(), pattern) for pattern in patterns] for kind, patterns in DYED.items()}
         masks = set()
@@ -287,7 +288,8 @@ class GameFiles:
                     part |= {n for n, *zone in self._numbers(place, pattern, TEXTURES) if not any(zone)}
             masks |= self._numbers(place, MASK, TEXTURES)
         for kind, parts in dyed.items():
-            found[kind] |= set.intersection(*(part for part, _ in parts))
+            textured = set.intersection(*(part for part, _ in parts))
+            found[kind] = textured if kind in GEAR_KEYS else found[kind] | textured
         masks |= {(style, paint) for style, other in SAME_PAINT.items() for used, paint in masks if used == other}
         return {**{kind: sorted(numbers) for kind, numbers in found.items() if numbers},
                 "card": sorted(set().union(*(cards for _, cards in self._cards))),

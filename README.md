@@ -57,7 +57,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
-- Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number.
+- Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
 - Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
 - New files are noticed when you open a roster or reload the window.
 

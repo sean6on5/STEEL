@@ -8,6 +8,7 @@ from . import fields as f
 from . import gear, models
 from . import player_form as form
 from .dbfile import DbFile
+from .gamefiles import GEAR_KEYS
 from .overall import estimate
 from .player_form import EditError
 
@@ -266,7 +267,7 @@ class Roster:
         """Everything the page needs to draw the player tabs. `game` has the pictures from the person's own game."""
         pictures = gear.pictures()
         for kind, numbers in {**(game.available() if game else {})}.items():
-            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind != "mask" else numbers
+            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind not in ("mask", *GEAR_KEYS) else numbers
         groups = {False: f.SKATER_RATINGS, True: f.GOALIE_RATINGS}
         return {
             **{("goalie" if goalie else "skater"): {
