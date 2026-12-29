@@ -28,6 +28,8 @@ class Settings:
         folders = stored.get("folders")
         self._folders = {kind: path for kind, path in folders.items() if isinstance(path, str)} if isinstance(
             folders, dict) else {}
+        tools = stored.get("tools")
+        self._tools = {kind: path for kind, path in tools.items() if isinstance(path, str)} if isinstance(tools, dict) else {}
 
     def recent(self):
         """Recently opened rosters that still exist."""
@@ -55,10 +57,20 @@ class Settings:
             k: p for k, p in self._folders.items() if k != kind}
         self._write()
 
+    def tool(self, kind):
+        """A program or file the person chose, if it still exists."""
+        path = self._tools.get(kind)
+        return path if path and os.path.isfile(path) else None
+
+    def set_tool(self, kind, path):
+        self._tools = {**self._tools, kind: path}
+        self._write()
+
     def _write(self):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(json.dumps(
-                {"recent": self._recent, "career": self._career, "folders": self._folders}, indent=2), encoding="utf-8")
+                {"recent": self._recent, "career": self._career, "folders": self._folders,
+                 "tools": self._tools}, indent=2), encoding="utf-8")
         except OSError:
             pass  # a convenience, so never block opening a roster
