@@ -175,6 +175,22 @@ class GameFilesTest(unittest.TestCase):
             (self.mod / path.format("", 1, part)).unlink()
         self.assertEqual(sizes(), [16] * 4)
 
+    def test_layers_for_skaters(self):
+        rendering = "rendering/{}.rpsgl"
+        self.assertIsNone(self.game().layers("skates", 7))
+        for name in ("skate/texlib_7", "playerstick/texlib_8", "helmet/helmet_0_6_0_dm", "helmet/helmet_0_6_tm",
+                     "glove/glove_9_0_dm", "glove/glove_9_0_tm", "glove/glove_9_1_tm"):
+            self.put(self.original, rendering.format(name), rpsgl({"a": (16, RED)}))
+        game = self.game()
+        self.assertEqual([len(game.layers(*gear)) for gear in (("skates", 7), ("playerstick", 8), ("helmet", 6), ("gloves", 9))],
+                         [1, 1, 2, 3])
+
+    def test_models_of_parts(self):
+        self.put(self.original, "rendering/skate/skatetongue_3_2.rpsgl", b"tongue")
+        self.assertEqual(self.game().model("tongue", 3), b"tongue")
+        self.assertIsNone(self.game().model("tongue", 1))
+        self.assertIsNone(self.game().model("pads"))
+
     def test_masks(self):
         self.put(self.mod, "rendering/goaliehelmet/goaliehelmet_0_12_cm.rpsgl", rpsgl({"a": (16, RED)}))
         game = self.game()

@@ -1,25 +1,36 @@
-"""Reads the game's models of goalie gear, for the 3D preview.
+"""Reads the game's models of what players wear, for the 3D preview.
 
-They sit beside the editor in equipment models/goalie: goaliepad_0.rx2, goaliestick_0_2.rx2, and one
-blocker and trapper for each hand, such as blocker_0_0.rx2 and blocker_1_0.rx2.
-The blade of a goalie stick is a model of its own, because it's all tape. That one is read from the game's
-files, which also works with the PS3's .rpsgl models.
+They sit beside the editor in equipment models. In goalie are goaliepad_0.rx2, goaliestick_0_2.rx2, and one
+blocker and trapper for each hand, such as blocker_0_0.rx2 and blocker_1_0.rx2. In player are glove_0.rx2,
+playerstick_0_2.rx2, playerskate_2.rx2, and a model for each helmet, such as helmet_6_2.rx2.
+Smaller parts are models of their own, such as the tape on a stick. Those are read from the game's files,
+which also works with the PS3's .rpsgl models.
 """
 
+import re
 import struct
 import sys
 from array import array
 
 from .gear import HOME
 
-FOLDER = "equipment models/goalie"
-FILES = {"pads": "goaliepad_0", "blocker": "blocker_{}_0", "trapper": "trapper_{}_0", "stick": "goaliestick_0_2"}
+FOLDER = "equipment models"
+# {} is the hand, or the helmet's number.
+FILES = {
+    "pads": "goalie/goaliepad_0", "blocker": "goalie/blocker_{}_0", "trapper": "goalie/trapper_{}_0",
+    "stick": "goalie/goaliestick_0_2",
+    "gloves": "player/glove_0", "helmet": "player/helmet_{}_2", "skates": "player/playerskate_2",
+    "playerstick": "player/playerstick_{}_2",
+}
+PAIR = "gloves"  # both are in one model, held far apart
 MAGIC = b"\x89RW4xb2"
 PS3_MAGIC = b"\x89RW4ps3"
 # What an entry in the file's table holds.
 BUFFER, LAYOUT, INDEX_BUFFER = 0x00010031, 0x00020004, 0x00020007
 PS3_PART = 0x00020050
-STRIDE = 32  # bytes for each corner
+# How a corner's place on the texture is marked, and the two ways it's stored: whole numbers or fractions.
+PLACE_USE = 0x000500
+PLACE_KINDS = {0x002C2059: True, 0x002C235F: False}
 STOP = 0xFFFF  # ends a strip of triangles
 
 
@@ -41,6 +52,15 @@ def read(data):
         raise ModelError("damaged") from ex
 
 
+def _place(data, layout):
+    """Where a corner keeps its place on the texture, and whether as whole numbers or as fractions."""
+    for at in range(layout + 0x10, layout + 0x10 + 12 * 8, 12):
+        place, kind, use = struct.unpack_from(">3I", data, at)
+        if use >> 8 == PLACE_USE and kind in PLACE_KINDS:
+            return place, PLACE_KINDS[kind]
+    raise ModelError("another kind of model")
+
+
 def _read(data):
     if data[:7] != MAGIC:
         raise ModelError("not a model")
@@ -51,14 +71,17 @@ def _read(data):
     buffers = [(start + e[0], e[2]) for e in entries if e[5] == BUFFER]
     layout = next((e[0] for e in entries if e[5] == LAYOUT), None)
     strip = next((e[0] for e in entries if e[5] == INDEX_BUFFER), None)
-    if len(buffers) != 2 or layout is None or strip is None or data[layout + 9] != STRIDE:
+    if len(buffers) != 2 or layout is None or strip is None:
         raise ModelError("another kind of model")
+    stride, (place, whole) = data[layout + 9], _place(data, layout)
     (corner_start, corner_size), (index_start, index_size) = buffers
     corners = array("f")
-    for at in range(corner_start, corner_start + corner_size // STRIDE * STRIDE, STRIDE):
-        x, y, z, _, facing, _, u, v = struct.unpack_from(">4eIIHH", data, at)
+    for at in range(corner_start, corner_start + corner_size // stride * stride, stride):
+        x, y, z, _, facing = struct.unpack_from(">4eI", data, at)
         # Places on the texture run from 0 to 1 over all 16 bits, though the file calls them signed.
-        corners.extend((x, y, z, *(_signed(facing, shift) for shift in (0, 10, 20)), u / 65535, v / 65535))
+        u, v = (n / 65535 for n in struct.unpack_from(">HH", data, at + place)) if whole else (
+            struct.unpack_from(">ee", data, at + place))
+        corners.extend((x, y, z, *(_signed(facing, shift) for shift in (0, 10, 20)), u, v))
     total = len(corners) // 8
     used = min(struct.unpack_from(">I", data, strip + 0x20)[0], index_size // 2)
     triangles, run = array("H"), []
@@ -149,21 +172,40 @@ def _read_ps3(data):
     return corners, triangles
 
 
-def packed(kind, side=0, home=HOME):
-    """(number of corners, the corners and triangles as little-endian bytes), or None if there is no model."""
+def _one_of_pair(corners, triangles, side):
+    """Only the left (0) or right (1) one of a pair. A player's left is where x is above 0."""
+    kept, places = array("f"), {}
+    chosen = array("H")
+    for i in range(0, len(triangles), 3):
+        three = triangles[i:i + 3]
+        if (corners[three[0] * 8] < 0) != bool(side):
+            continue
+        for n in three:
+            if n not in places:
+                places[n] = len(places)
+                kept.extend(corners[n * 8:n * 8 + 8])
+            chosen.append(places[n])
+    return kept, chosen
+
+
+def packed(kind, which=0, home=HOME):
+    """(number of corners, the corners and triangles as little-endian bytes), or None if there is no model.
+    `which` is 0 for the left hand and 1 for the right, or the number of a helmet."""
     if kind not in FILES:
         return None
     try:
-        return pack((home / FOLDER / f"{FILES[kind].format(side)}.rx2").read_bytes())
+        return pack((home / FOLDER / f"{FILES[kind].format(which)}.rx2").read_bytes(), which if kind == PAIR else None)
     except OSError:
         return None
 
 
-def pack(data):
+def pack(data, side=None):
     try:
         corners, triangles = read(data)
     except ModelError:
         return None
+    if side is not None:
+        corners, triangles = _one_of_pair(corners, triangles, side)
     if sys.byteorder == "big":
         corners.byteswap()
         triangles.byteswap()
@@ -171,8 +213,17 @@ def pack(data):
 
 
 def available(home=HOME):
-    """The gear there is a model of: "pads", "stick", "blocker_0", "blocker_1" and so on."""
-    names = {}
+    """The gear there is a model of: "pads", "stick", "blocker_0", "helmet_6" and so on."""
+    found = []
     for kind, file in FILES.items():
-        names.update({f"{kind}_{side}": file.format(side) for side in (0, 1)} if "{}" in file else {kind: file})
-    return [name for name, file in names.items() if (home / FOLDER / f"{file}.rx2").is_file()]
+        folder, _, name = file.rpartition("/")
+        if "{}" not in name:
+            found += [kind] if (home / FOLDER / f"{file}.rx2").is_file() else []
+            continue
+        shape = re.compile(re.escape(name).replace(r"\{\}", r"(\d+)") + r"\.rx2")
+        try:
+            names = [path.name for path in (home / FOLDER / folder).iterdir()]
+        except OSError:
+            continue
+        found += [f"{kind}_{n}" for n in sorted(int(m[1]) for m in map(shape.fullmatch, names) if m)]
+    return found

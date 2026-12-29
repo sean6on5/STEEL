@@ -54,6 +54,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.json("GET", "/api/player/x")[0], 400)
         self.assertEqual(Settings(self.settings_path).recent(), [self.roster])
 
+    def test_team_gear(self):
+        self.post("/api/open", {"path": self.roster})
+        status, answer = self.json("GET", "/api/team-gear/0/45/6")
+        self.assertEqual((status, sorted(answer), answer["gloves"][0]), (200, ["gloves", "helmet"], "#030405"))
+
     def test_pick(self):
         self.assertFalse(self.json("POST", "/api/pick", "{}")[1]["opened"])
         self.picked = self.roster

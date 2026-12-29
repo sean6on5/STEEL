@@ -1,4 +1,4 @@
-// The 3D preview of goalie gear, drawn with WebGL. Each part has a texture with its details and up to
+// The 3D preview of what players wear, drawn with WebGL. Most gear has a texture with its details and up to
 // three color masks. The red, green and blue in a mask say where the next three colors go.
 "use strict";
 
@@ -116,6 +116,7 @@ const gear3d = (() => {
     return { vertices, count: triangles.length, low, high };
   });
 
+  /** The textures of one item. One that comes in its own colors has a single layer. */
   const skin = (model, number) => once(skins, `${model}/${number}`, async () => {
     const response = await get(`/api/layers/${model}/${number}`);
     if (!response) return null;
@@ -147,7 +148,7 @@ const gear3d = (() => {
     }
   }
 
-  /** parts: [{ shape, skin, colors, turned, at }], with nine [red, green, blue] from 0 to 1, or for something
+  /** parts: [{ shape, skin, colors, pose, at }], with nine [red, green, blue] from 0 to 1, or for something
       without textures { shape, plain }, with one. `around` is the shape whose middle it turns around, if not its own. `pose` has
       the columns of its rotation, and `at` is where the middle of the part goes. */
   function draw(parts, { turn, tilt, zoom }) {
@@ -205,82 +206,70 @@ const gear3d = (() => {
     });
   }
 
-  const self = { canvas, start, shape, skin, forget, draw, restored: null };
+  const self = { canvas, get, start, shape, skin, forget, draw, restored: null };
   return self;
 })();
 
-const VIEWS = { all: "Full set", pads: "Pads", blocker: "Blocker", trapper: "Trapper", stick: "Stick" };
 const FRONT = { turn: -0.35, tilt: 0.2, zoom: 1 };
-// The models are posed for a goalie's arms. Here the gloves go beside the pads, with their fronts to the viewer:
-// the angle each is first seen from, and where its middle goes, for one on the left hand.
-const POSES = { pads: null, blocker: { seen: -1.4, at: [0.68, 0.12, 0] }, trapper: { seen: -0.5, at: [0.64, 0.12, 0] } };
-// The taped blade and knob of a stick are a model of their own. The game's exact tape colors aren't known.
-const TAPE = ["#222222", "#ececec", "#1f4fb5", "#c4202b", "#f0cf1d", "#1f8a45", "#ee7a1c", "#79bdea", "#f08bb4", "#6a3a9c"];
-// The stick is modeled lying flat. Here it stands on its edge below the rest, with the side of the blade to the viewer.
-const STICK = { pose: [1, 0, 0, 0, 0, -1, 0, 1, 0], at: [0, -0.68, 0] };
 const angle = { ...FRONT };
-let gearView = "all"; // kept from player to player
+const gearView = { goalie: "all", skater: "all" }; // kept from player to player
+const UNTURNED = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+// The game's exact tape colors aren't known.
+const TAPE = ["#222222", "#ececec", "#1f4fb5", "#c4202b", "#f0cf1d", "#1f8a45", "#ee7a1c", "#79bdea", "#f08bb4", "#6a3a9c"];
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+/** Turned around the upright axis, so that it's seen from `seen` when the view is reset. */
+const upright = (seen) => {
+  const [c, s] = [Math.cos(seen - FRONT.turn), Math.sin(seen - FRONT.turn)];
+  return [c, 0, -s, 0, 1, 0, s, 0, c];
+};
 
-/** What a goalie's pads, blocker, trapper and stick look like in their colors, to turn around with the mouse.
-    Null if there are no models. Its `tint` shows a color that isn't chosen yet. */
-function goaliePreview(page) {
+/** Gear in 3D, to turn around with the mouse. Null if there are no models for it.
+    `parts` has for each part { title, number, pieces }. `number` gives the one that's worn, and `pieces` the models
+    it's made of: { model, skin, colors, plain, around, extra, pose, at }. `skin` is where its textures are, and an
+    `extra` piece may be missing. `ready` gets what the colors need, if that has to be asked for first. */
+function gearPreview(page, who, parts, { ready, note } = {}) {
   const { canvas } = gear3d;
-  const side = (part) => {
-    if (part === "pads" || part === "stick") return part;
-    // Models are named for the hand they go on: 0 is the left, 1 the right.
-    const catchesRight = valueOf(page, "hand") === 1;
-    return `${part}_${(part === "trapper") === catchesRight ? 1 : 0}`;
-  };
-  const number = (part) => valueOf(page, part === "stick" ? "goalieStick" : part);
-  const kinds = ["pads", "blocker", "trapper", "stick"].filter((part) => number(part) !== undefined);
-  if (!schema.models.length || !kinds.length) return null;
+  const kinds = Object.keys(parts).filter((part) => parts[part].number() !== undefined);
+  if (!kinds.some((part) => schema.models.some((name) => parts[part].models.test(name)))) return null;
 
-  const trying = {};
   const missing = el("p", { class: "texture-none", role: "status" });
   const holder = el("div", { class: "gear3d-holder" });
-  let parts = [], blade = null, waiting = 0, round = 0;
+  let shown = [], waiting = 0, round = 0;
 
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const colorsOf = (part) => Array.from({ length: 9 }, (_, i) => {
-    const key = `color:${part}:${i}`;
-    return rgb(trying[key] || valueOf(page, key) || "#000000");
-  });
-  const posed = (part) => {
-    if (part === "stick") return STICK;
-    if (!POSES[part]) return { pose: [1, 0, 0, 0, 1, 0, 0, 0, 1], at: [0, 0, 0] };
-    const { seen, at: [x, y, z] } = POSES[part];
-    const flip = side(part).endsWith("_1") ? -1 : 1;
-    const [c, s] = [Math.cos(seen * flip - FRONT.turn), Math.sin(seen * flip - FRONT.turn)];
-    return { pose: [c, 0, -s, 0, 1, 0, s, 0, c], at: [x * flip, y, z] };
-  };
   const redraw = () => {
     waiting ||= requestAnimationFrame(() => {
       waiting = 0;
       if (canvas.parentNode !== holder) return;
-      const drawn = parts.map((p) => ({ ...p, ...posed(p.part), colors: colorsOf(p.part) }));
-      const stick = drawn.find((p) => p.part === "stick");
-      if (stick && blade) drawn.push({ ...STICK, shape: blade, around: stick.shape, plain: rgb(TAPE[valueOf(page, "tape")] || TAPE[1]) });
-      gear3d.draw(drawn, angle);
+      gear3d.draw(shown.map((piece) => ({ ...piece, colors: piece.colors?.().map(rgb), plain: piece.plain && rgb(piece.plain()) })), angle);
     });
   };
   const load = async () => {
     const mine = ++round;
-    const shown = kinds.filter((part) => gearView === "all" || part === gearView);
+    const view = kinds.includes(gearView[who]) ? gearView[who] : "all";
     if (!gear3d.start()) { canvas.hidden = true; missing.textContent = "This window can't draw 3D previews."; return; }
-    const found = await Promise.all(shown.map(async (part) => {
-      const [shape, skin] = await Promise.all([gear3d.shape(side(part)), gear3d.skin(side(part), number(part))]);
-      return { part, shape, skin };
-    }));
-    if (shown.includes("stick")) blade = await gear3d.shape("blade");
+    const wanted = kinds.filter((part) => view === "all" || part === view);
+    const [found] = await Promise.all([Promise.all(wanted.map(async (part) => {
+      const pieces = await Promise.all(parts[part].pieces().map(async (piece) => {
+        const [shape, skin, around] = await Promise.all([gear3d.shape(piece.model),
+          piece.skin && gear3d.skin(...piece.skin), piece.around && gear3d.shape(piece.around)]);
+        return { ...piece, shape, skin, around: around || shape };
+      }));
+      return { part, pieces };
+    })), ready?.()]);
     if (mine !== round || canvas.parentNode !== holder) return;
-    parts = found.filter((p) => p.shape && p.skin);
-    gear3d.forget(new Set(kinds.map((part) => `${side(part)}/${number(part)}`)));
-    const lacking = found.filter((p) => !parts.includes(p)).map((p) => p.shape
-      ? `Your game files have no textures for ${p.part} #${number(p.part)}.`
-      : `There is no ${p.part} model in the equipment models folder.`);
-    missing.textContent = lacking.join(" ");
-    canvas.hidden = !parts.length;
-    canvas.setAttribute("aria-label", `3D preview: ${parts.map((p) => VIEWS[p.part]).join(", ")}`);
+    const works = (piece) => piece.shape && (piece.skin || piece.plain);
+    const lacking = [];
+    shown = [];
+    for (const { part, pieces } of found) {
+      const bad = pieces.find((piece) => !piece.extra && !works(piece));
+      if (!bad) shown.push(...pieces.filter(works));
+      else lacking.push(bad.shape ? `Your game files have no textures for ${part} #${parts[part].number()}.`
+        : `There is no model for ${part}${parts[part].each ? ` #${parts[part].number()}` : ""} in the equipment models folder.`);
+    }
+    gear3d.forget(new Set(kinds.flatMap((part) => parts[part].pieces().filter((piece) => piece.skin).map((piece) => piece.skin.join("/")))));
+    missing.textContent = [...lacking, shown.length ? note?.(view) : ""].filter(Boolean).join(" ");
+    canvas.hidden = !shown.length;
+    canvas.setAttribute("aria-label", `3D preview: ${view === "all" ? "full set" : parts[view].title}`);
     redraw();
   };
 
@@ -305,9 +294,9 @@ function goaliePreview(page) {
   gear3d.restored = load;
   new ResizeObserver(redraw).observe(holder);
 
-  const views = Object.entries(VIEWS).filter(([key]) => key === "all" || kinds.includes(key)).map(([key, title]) =>
-    el("button", { type: "button", "data-view": key, onclick: () => { gearView = key; press(); load(); } }, title));
-  const press = () => views.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === gearView)));
+  const views = [["all", "Full set"], ...kinds.map((part) => [part, parts[part].title])].map(([key, title]) =>
+    el("button", { type: "button", "data-view": key, onclick: () => { gearView[who] = key; press(); load(); } }, title));
+  const press = () => views.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === gearView[who])));
   const node = el("div", { class: "preview3d" },
     el("div", { class: "row-buttons" }, el("div", { class: "switch" }, views),
       el("button", { type: "button", onclick: () => zoomBy(1.25), "aria-label": "Zoom in" }, "+"),
@@ -320,9 +309,83 @@ function goaliePreview(page) {
 
   let last = "";
   live(page, () => {
-    for (const key of Object.keys(trying)) delete trying[key];
-    const worn = JSON.stringify([valueOf(page, "hand"), ...kinds.map(number)]);
+    const worn = JSON.stringify([valueOf(page, "hand"), ...kinds.flatMap((part) => parts[part].pieces().map((piece) => [piece.model, piece.skin]))]);
     if (worn !== last) { last = worn; load(); } else redraw();
   });
-  return { node, tint(key, value) { trying[key] = value; redraw(); } };
+  return { node, redraw };
+}
+
+/** What a goalie's pads, blocker, trapper and stick look like in their colors. Its `tint` shows a color that
+    isn't chosen yet. */
+function goaliePreview(page) {
+  const trying = {};
+  live(page, () => { for (const key of Object.keys(trying)) delete trying[key]; });
+  const colors = (part) => () => Array.from({ length: 9 }, (_, i) => {
+    const key = `color:${part}:${i}`;
+    return trying[key] || valueOf(page, key) || "#000000";
+  });
+  // The models are posed for a goalie's arms. Here the gloves go beside the pads, with their fronts to the viewer:
+  // the angle each is first seen from, and where its middle goes, for one on the left hand.
+  const glove = (part, seen, [x, y, z]) => () => {
+    // Models are named for the hand they go on: 0 is the left, 1 the right.
+    const right = (part === "trapper") === (valueOf(page, "hand") === 1);
+    const [flip, model] = right ? [-1, `${part}_1`] : [1, `${part}_0`];
+    return [{ model, skin: [model, valueOf(page, part)], colors: colors(part), pose: upright(seen * flip), at: [x * flip, y, z] }];
+  };
+  // The stick is modeled lying flat. Here it stands on its edge below the rest, with the side of the blade to the
+  // viewer. Its taped blade and knob are a model of their own.
+  const lying = { pose: [1, 0, 0, 0, 0, -1, 0, 1, 0], at: [0, -0.68, 0] };
+  const shown = gearPreview(page, "goalie", {
+    pads: { title: "Pads", models: /^pads$/, number: () => valueOf(page, "pads"),
+      pieces: () => [{ model: "pads", skin: ["pads", valueOf(page, "pads")], colors: colors("pads"), pose: UNTURNED, at: [0, 0, 0] }] },
+    blocker: { title: "Blocker", models: /^blocker_/, number: () => valueOf(page, "blocker"), pieces: glove("blocker", -1.4, [0.68, 0.12, 0]) },
+    trapper: { title: "Trapper", models: /^trapper_/, number: () => valueOf(page, "trapper"), pieces: glove("trapper", -0.5, [0.64, 0.12, 0]) },
+    stick: { title: "Stick", models: /^stick$/, number: () => valueOf(page, "goalieStick"), pieces: () => [
+      { ...lying, model: "stick", skin: ["stick", valueOf(page, "goalieStick")], colors: colors("stick") },
+      { ...lying, model: "blade", around: "stick", plain: () => TAPE[valueOf(page, "tape")] || TAPE[1], extra: true }] },
+  });
+  return shown && { node: shown.node, tint(key, value) { trying[key] = value; shown.redraw(); } };
+}
+
+/** What a skater's helmet, gloves, skates and stick look like. Gloves and helmets are in the team's own colors. */
+function skaterPreview(page, team) {
+  const NO_TEAM = ["#9a9da1", "#3a3c40", "#d6d8da"]; // stand in for the colors of a team that has none
+  let dyes = {}, asked = "", latest = "";
+  const colors = (part) => () => dyes[part] || Array.from({ length: 9 }, (_, i) => NO_TEAM[i % 3]);
+  const ready = async () => {
+    const [gloves, helmet] = [valueOf(page, "gloves") ?? 0, valueOf(page, "helmet") ?? 0];
+    const wanted = team ? `/api/team-gear/${team.id}/${gloves}/${helmet}` : "";
+    if (wanted === asked) return;
+    latest = wanted;
+    const found = wanted ? await gear3d.get(wanted).then((response) => response?.json()).catch(() => null) : {};
+    if (latest === wanted) [dyes, asked] = [found || {}, found ? wanted : ""];
+  };
+  const note = (view) => {
+    const dyed = ["gloves", "helmet"].filter((part) => valueOf(page, part) !== undefined && (view === "all" || view === part));
+    const without = dyed.filter((part) => !dyes[part]);
+    if (!dyed.length) return "";
+    if (!team) return "This player has no team, so team colors are shown in gray.";
+    return without.length ? `The roster has no ${without.join(" or ")} colors for ${team.name}, so they are shown in gray.` : "";
+  };
+  const hand = () => valueOf(page, "hand") === 1 ? 1 : 0;
+  // Everything but the stick is drawn larger than it is, as the stick is so long.
+  const larger = (pose) => pose.map((v) => v * 1.4);
+  // Gloves are modeled with the fingers forward. Here they point down, with the back of the hand to the viewer.
+  const glove = (side, x) => ({ model: `gloves_${side}`, skin: ["gloves", valueOf(page, "gloves")], colors: colors("gloves"),
+    pose: larger([1, 0, 0, 0, 0, 1, 0, -1, 0]), at: [x, 0, 0] });
+  const skates = { around: "skates", pose: larger(upright(-1.0)), at: [0.6, 0, 0] };
+  const lying = { at: [0, -0.38, 0] };
+  const flat = () => hand() ? [1, 0, 0, 0, 0, 1, 0, -1, 0] : [1, 0, 0, 0, 0, -1, 0, 1, 0];
+  return gearPreview(page, "skater", {
+    helmet: { title: "Helmet", models: /^helmet_/, each: true, number: () => valueOf(page, "helmet"), pieces: () => [
+      { model: `helmet_${valueOf(page, "helmet")}`, skin: ["helmet", valueOf(page, "helmet")], colors: colors("helmet"), pose: larger(upright(-0.6)), at: [-0.6, 0, 0] }] },
+    gloves: { title: "Gloves", models: /^gloves$/, number: () => valueOf(page, "gloves"), pieces: () => [glove(0, 0.16), glove(1, -0.16)] },
+    skates: { title: "Skates", models: /^skates$/, number: () => valueOf(page, "skates"), pieces: () => [
+      { ...skates, model: "skates", skin: ["skates", valueOf(page, "skates")] },
+      { ...skates, model: `tongue_${valueOf(page, "tongue")}`, skin: ["skates", valueOf(page, "skates")], extra: true },
+      { ...skates, model: "laces", plain: () => "#e4e4e0", extra: true }] },
+    stick: { title: "Stick", models: /^playerstick_/, number: () => valueOf(page, "stick"), pieces: () => [
+      { ...lying, pose: flat(), model: `playerstick_${hand()}`, around: `playerstick_${hand()}`, skin: ["playerstick", valueOf(page, "stick")] },
+      { ...lying, pose: flat(), model: `playertape_${hand()}`, around: `playerstick_${hand()}`, plain: () => TAPE[valueOf(page, "tape")] || TAPE[0], extra: true }] },
+  }, { ready, note });
 }

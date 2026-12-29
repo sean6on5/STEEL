@@ -507,6 +507,7 @@ function skaterEquipment(page, items) {
     && (!gearFilter.brand || o.brand === gearFilter.brand));
   const line = (key) => [about(page, key).label, control(page, key, filtered.includes(key) ? { options: narrow } : {})];
   const some = (keys) => fieldsOf(page, keys.filter((key) => items.includes(key)).map(line));
+  const shown = skaterPreview(page, views.players.row.team || db.team.get(db.player.get(page.id).team));
   return [
     el("div", { class: "row-buttons top" },
       pick("era", "All eras", decades.map((d) => [String(d), `${d}s`])), pick("brand", "All brands", brands.map((b) => [b, b])),
@@ -514,6 +515,7 @@ function skaterEquipment(page, items) {
     some(["stick", "tape"]), preview(page, "stick", "stick"),
     some(["skates", "tongue"]), preview(page, "skates", "skate"),
     some(["gloves", "tuck", "helmet", "pants", "visor", "tint"]), gearPictures(page, "skater", items),
+    shown && box("3D preview", shown.node),
   ];
 }
 

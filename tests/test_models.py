@@ -6,13 +6,16 @@ from pathlib import Path
 from editor import models
 
 
-def rx2(corners, strip):
-    """corners: (position, direction in 10-bit parts, place on the texture from 0 to 65535)."""
+def rx2(corners, strip, helmet=False):
+    """corners: (position, direction in 10-bit parts, place on the texture from 0 to 65535). Helmets have larger
+    corners, with their place on the texture as fractions."""
     out = bytearray(0x800)
     out[:7] = models.MAGIC
     table, layout, index = 0x2A4, 0x14C, 0x1DC
-    out[layout + 9] = models.STRIDE
-    points = b"".join(struct.pack(">4eIIHH12x", *position, 0, sum((v & 1023) << 10 * i for i, v in enumerate(facing)), 0, *place)
+    out[layout + 9] = 36 if helmet else 32
+    struct.pack_into(">3I", out, layout + 0x10, 0, 0x001A2360, 1)
+    struct.pack_into(">3I", out, layout + 0x1C, 16, 0x002C235F if helmet else 0x002C2059, 0x50006)
+    points = b"".join(struct.pack(">4eIIee16x" if helmet else ">4eIIHH12x", *position, 0, sum((v & 1023) << 10 * i for i, v in enumerate(facing)), 0, *place)
                       for position, facing, place in corners)
     order = struct.pack(f">{len(strip)}H", *strip)
     entries = [(layout, models.LAYOUT, 0x58), (0, models.BUFFER, len(points)), (len(points), models.BUFFER, len(order) + 2),
@@ -68,16 +71,34 @@ class ModelTest(unittest.TestCase):
         self.assertRaises(models.ModelError, models.read, ps3()[:0x300])
         self.assertRaises(models.ModelError, models.read, ps3()[:-4])
 
+    def test_helmets(self):
+        corners, triangles = models.read(rx2([(spot, way, (0.25, 1)) for spot, way, _ in SQUARE], [0, 1, 2], helmet=True))
+        self.assertEqual((len(corners), list(corners[6:8]), list(triangles)), (32, [0.25, 1], [0, 1, 2]))
+
+    def test_one_glove_of_the_pair(self):
+        spots = [(-2, 0, 0), (-2, 1, 0), (-1, 0, 0), (1, 0, 0), (2, 1, 0), (2, 0, 0)]
+        data = rx2([(spot, (0, 0, 511), (0, 0)) for spot in spots], [0, 1, 2, 0xFFFF, 3, 4, 5])
+        for side, first in ((0, 1), (1, -2)):
+            count, packed = models.pack(data, side)
+            self.assertEqual((count, struct.unpack_from("<f", packed)[0], packed[-6:]), (3, first, struct.pack("<3H", 0, 1, 2)))
+
     def test_folder(self):
         with tempfile.TemporaryDirectory() as home:
             folder = Path(home) / models.FOLDER
-            folder.mkdir(parents=True)
+            (folder / "goalie").mkdir(parents=True)
+            (folder / "player").mkdir()
+            for name in ("helmet_110_2", "helmet_6_2", "helmet_6_3", "playerskate_2"):
+                (folder / "player" / f"{name}.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
+            folder /= "goalie"
             (folder / "goaliepad_0.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
             (folder / "blocker_1_0.rx2").write_bytes(b"broken")
             (folder / "goaliestick_0_2.rx2").write_bytes(rx2(SQUARE, [0, 1, 2]))
-            self.assertEqual(models.available(Path(home)), ["pads", "blocker_1", "stick"])
+            self.assertEqual(models.available(Path(home)), [
+                "pads", "blocker_1", "stick", "helmet_6", "helmet_110", "skates"])
             count, data = models.packed("pads", home=Path(home))
             self.assertEqual((count, len(data)), (4, 4 * 32 + 3 * 2))
+            self.assertIsNotNone(models.packed("helmet", 110, Path(home)))
+            self.assertIsNone(models.packed("helmet", 7, Path(home)))
             self.assertIsNone(models.packed("blocker", 1, Path(home)))
             self.assertIsNone(models.packed("trapper", 0, Path(home)))
             self.assertIsNone(models.packed("skate", 0, Path(home)))

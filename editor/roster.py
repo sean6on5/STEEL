@@ -291,6 +291,22 @@ class Roster:
         return {"nhlTeams": options(self._nhl_teams()),
                 "juniorTeams": options(t for t in self.teams if t["group"] in f.JUNIOR_LEAGUES)}
 
+    def team_gear(self, team, worn):
+        """The nine colors of a team's gear, by kind. `worn` has the number of the item for each kind.
+        Variant 0 is the team's default. The kinds a team has no colors for are left out.
+        The table stores Teams.vfEq + 1, like Player Bios."""
+        table, found = self.db.get_table(f.TEAM_GEAR), {}
+        for r in table.records if table else ():
+            for kind, item in worn.items():
+                only = r.get_int("TKWL")
+                if (r.get_int("dXSB"), r.get_int("jJpM")) != (team + 1, f.TEAM_GEAR_KINDS[kind]):
+                    continue
+                variant = r.get_int("FccT")
+                rank = variant != 0, only not in (item, 0), only != item, r.get_int("VhbR"), variant
+                if kind not in found or rank < found[kind][0]:
+                    found[kind] = rank, r
+        return {kind: [_color(r, codes) for codes in f.TEAM_GEAR_COLORS] for kind, (_, r) in found.items()}
+
     def _nhl_teams(self):
         return [t for t in self.teams if t["id"] <= 30]
 

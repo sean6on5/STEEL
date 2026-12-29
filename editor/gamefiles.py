@@ -40,15 +40,26 @@ DYED = {
     "gloves": ("rendering/glove/glove_{}_0_dm", "rendering/glove/glove_{}_{}_tm"),
     "helmet": ("rendering/helmet/helmet_0_{}_0_dm", "rendering/helmet/helmet_0_{}_tm"),
 }
-# Goalie gear as it goes on the 3D models. The first {} of blockers and trappers is the hand. Files that start with
+# Gear as it goes on the 3D models. The first {} of blockers and trappers is the hand. Files that start with
 # "fe" are the same pictures twice as large, for the menus.
 MODELED = {
     "pads": "rendering/goaliepad/{}goaliepad_{}_{}",
     "blocker": "rendering/blocker/{}blocker_{}_{}_{}",
     "trapper": "rendering/trapper/{}trapper_{}_{}_{}",
+    "gloves": "rendering/glove/{}glove_{}_{}",
 }
+HANDED = ("blocker", "trapper")
+ONE_MASK = {"stick": "goaliestick", "helmet": "helmet"}  # gear with three colors, and its name in DYED
+READY = {"playerstick": "stick", "skates": "skate"}  # gear that comes in its own colors, and its name in WORN
 MOST_MASKS = 3
-BLADE = "rendering/goaliestick/goaliesticktape_0_2"
+# Models of smaller parts. {} is the hand, or for a skate's tongue how it's worn.
+PARTS = {
+    "blade": "rendering/goaliestick/goaliesticktape_0_2",
+    "playerstick": "rendering/playerstick/playerstick_{}_2",
+    "playertape": "rendering/playerstick/playersticktape_{}_2",
+    "tongue": "rendering/skate/skatetongue_{}_2",
+    "laces": "rendering/skate/skatelace_2",
+}
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",
     "skate": "rendering/skate/texlib_{}",
@@ -324,20 +335,23 @@ class GameFiles:
     def _is_loose_mod(self, file):
         return isinstance(file[0], _Loose) and self._is_mod(file)
 
-    def blade(self):
-        """The model of a goalie stick's taped blade, as the game stores it, or None."""
-        file = self._file(BLADE, TEXTURES)
+    def model(self, kind, which=0):
+        """The model of a part, such as the tape on a stick, as the game stores it, or None."""
+        file = self._file(PARTS[kind].format(which), TEXTURES) if kind in PARTS else None
         return self._bytes(file) if file else None
 
     def layers(self, kind, number, side=0):
-        """The details and then the color masks of goalie gear, for its 3D model, or None."""
-        if kind == "stick":
-            details, mask = (self._file(path.format(number), TEXTURES) for path in DYED["goaliestick"])
+        """The details and then the color masks of gear, for its 3D model, or None."""
+        if kind in READY:
+            file = self._file(WORN[READY[kind]].format(number), TEXTURES)
+            return self._pictures([[file]] if file else [])
+        if kind in ONE_MASK:
+            details, mask = (self._file(path.format(number), TEXTURES) for path in DYED[ONE_MASK[kind]])
             return self._pictures([[details, mask]] if details and mask else [])
         if kind not in MODELED:
             return None
         def path(size, end):
-            return MODELED[kind].format(size, *(() if kind == "pads" else (side,)), number, end)
+            return MODELED[kind].format(size, *((side,) if kind in HANDED else ()), number, end)
         sets = []
         for size in ("fe", ""):
             details = self._file(path(size, "0_dm"), TEXTURES)
