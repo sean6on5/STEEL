@@ -500,7 +500,9 @@ class Roster:
             if not rows:
                 raise EditError("That player isn't on that team.")
             stored = form.CAREER["jersey"].store(value, 7)
-            return [(r, "sVRt", stored) for r in rows]
+            # The player's own row has the number from their own team.
+            own = [(bio, "sVRt", stored)] if bio.get_int("dXSB") - 1 == int(rest) else []
+            return own + [(r, "sVRt", stored) for r in rows]
 
         if key not in self._schema[goalie]:
             raise EditError(f"{key} can't be changed for this player.")
@@ -541,6 +543,33 @@ class Roster:
     def _roster_rows(self, pid):
         lookup = self._index_to_player()
         return [r for r in self._records(f.ROSTERS) if lookup.get(r.get_int("XSWT")) == pid]
+
+    # ── Numbers and captains ───────────────────────────────────────────────
+
+    def set_member(self, team, pid, changes):
+        """Changes a player's "number" on a team, or their "captaincy": "C", "A" or None. A team has one captain, so
+        the old one gets what the new one had."""
+        self.find(pid)
+        rows = [r for r in self._roster_rows(pid) if r.get_int("dXSB") == team]
+        if not rows:
+            raise EditError("That player isn't on that team.")
+        codes = {None: 0, **{letter: code for code, letter in f.CAPTAINCY.items()}}
+        if not changes or not set(changes) <= {"number", "captaincy"}:
+            raise EditError("Bad request.")
+        if "captaincy" in changes and changes["captaincy"] not in codes:
+            raise EditError("A player can be a captain, an alternate or neither.")
+        if "number" in changes:
+            self.edit(pid, {f"jersey:{team}": changes["number"]})
+        if "captaincy" in changes:
+            letter, before = codes[changes["captaincy"]], rows[0].get_int("mCcl")
+            if letter == codes["C"]:
+                for r in self._records(f.ROSTERS):
+                    if r.get_int("dXSB") == team and r.get_int("mCcl") == letter:
+                        r.set("mCcl", str(before))
+            rows[0].set("mCcl", str(letter))
+            self.db.dirty = True
+            self.memberships = self._read_memberships()
+        return {"members": [m for m in self.memberships if m["team"] == team], "player": self._player(pid)}
 
     # ── Lines ──────────────────────────────────────────────────────────────
 

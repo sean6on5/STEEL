@@ -69,6 +69,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/lines/0", {"spots": 5})[0], 400)
         self.assertEqual(self.json("GET", "/api/lines/999")[0], 422)
 
+    def test_team_players(self):
+        self.post("/api/open", {"path": self.roster})
+        status, answer = self.post("/api/team/0/player/100", {"number": 12, "captaincy": "A"})
+        self.assertEqual((status, answer["members"][0]["jersey"], answer["members"][0]["captaincy"], answer["unsaved"]),
+                         (200, 12, "A", ["Roster.db"]))
+        self.assertEqual(self.post("/api/team/0/player/100", {"captaincy": []})[0], 400)
+
     def test_team_gear(self):
         self.post("/api/open", {"path": self.roster})
         status, answer = self.json("GET", "/api/team-gear/0")
