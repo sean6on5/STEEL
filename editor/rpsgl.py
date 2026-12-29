@@ -137,19 +137,18 @@ def picture(data, index, widest=None):
     return levels[0]
 
 
-def _pixels(new):
-    """(the bytes of a picture in all its sizes, how many there are). Raises ImageError, with a message for the person,
-    if the game can't use it."""
+def _levels(new):
+    """The bytes of a picture and of each smaller copy. Raises ImageError, with a message for the person, if the game
+    can't use it."""
     if new.kind not in BLOCKS:
         raise ImageError(f"That DDS is uncompressed. {SHAPE}")
     if any(side < 4 or side > LARGEST or side & side - 1 for side in (new.width, new.height)):
         raise ImageError(f"That DDS is {new.width} × {new.height}. {SHAPE}")
-    levels, wanted = [new, *new.copies], max(new.width, new.height).bit_length()
+    levels, wanted = [level.pixels for level in (new, *new.copies)], max(new.width, new.height).bit_length()
     # The copies below 4 by 4 are one block each. Some programs leave them out.
     if len(levels) < wanted - 2:
         raise ImageError(f"That DDS has {'only some of its' if new.copies else 'no'} mipmaps. {SHAPE}")
-    pixels = b"".join(level.pixels for level in levels)
-    return pixels + levels[-1].pixels[-BLOCKS[new.kind]:] * (wanted - len(levels)), wanted
+    return levels + [levels[-1][-BLOCKS[new.kind]:]] * (wanted - len(levels))
 
 
 def _describe(out, at, new, copies):
@@ -159,20 +158,20 @@ def _describe(out, at, new, copies):
 
 def replace(data, index, new):
     """The file with another picture for one texture, of any size and format. Nothing else in it changes."""
-    fresh, copies = _pixels(new)
-    return _replace(data, index, new, fresh, copies)
+    return _replace(data, index, new, _levels(new))
 
 
 @_checked
-def _replace(data, index, new, fresh, copies):
-    parts, texture, pixels, (kind, *_) = _find(data, index)
+def _replace(data, index, new, levels):
+    parts, texture, pixels, (kind, width, height, copies) = _find(data, index)
     if kind is None:
         raise ImageError("unknown format")
+    if (width, height) == (new.width, new.height):
+        levels = levels[:copies]  # some files leave out the smallest
+    fresh = b"".join(levels)
     old = parts[pixels]
     table, = struct.unpack_from(">I", data, 0x30)
-    base, _, total = struct.unpack_from(">III", data, 0x44)
-    if base + total != len(data):
-        raise ImageError("damaged")
+    base, = struct.unpack_from(">I", data, 0x44)
     if sum(part.kind == TEXTURE and _described(data, part)[0] == pixels for part in parts) > 1:
         raise ImageError("shared pixels")
     after = [i for i, part in enumerate(parts) if part.kind == PIXELS and part.start > old.start]
@@ -183,18 +182,19 @@ def _replace(data, index, new, fresh, copies):
         raise ImageError("That would make the file larger than 64 MB. Use a smaller DDS.")
     start = base + old.start
     out = bytearray(data[:start] + fresh + bytes(room) + data[start + old.size:])
-    _describe(out, texture.start, new, copies)
+    _describe(out, texture.start, new, len(levels))
     struct.pack_into(">I", out, table + pixels * 24 + 8, len(fresh))
     for i in after:
         struct.pack_into(">I", out, table + i * 24, parts[i].start + moved)
-    struct.pack_into(">I", out, 0x4C, total + moved)
+    struct.pack_into(">I", out, 0x4C, len(out) - base)  # some tools leave the old size here
     return bytes(out)
 
 
 def single(name, new, like=None):
     """A new file with one texture. `name` is the file's name without its ending. `like` is another file of its sort,
     as some sorts have a setting that others don't."""
-    fresh, copies = _pixels(new)
+    levels = _levels(new)
+    fresh = b"".join(levels)
     head = bytearray(masks.header(name))
     table, = struct.unpack_from(">I", head, 0x30)
     base = -(-(table + 3 * 24) // STEP) * STEP
@@ -202,7 +202,7 @@ def single(name, new, like=None):
     struct.pack_into(">I", head, 0x44, base)
     struct.pack_into(">I", head, 0x4C, len(fresh))
     struct.pack_into(">I", head, table + 8, len(fresh))
-    _describe(head, FIRST, new, copies)
+    _describe(head, FIRST, new, len(levels))
     if like:
         (texture,) = [part for part in _parts(like) if part.kind == TEXTURE]
         head[FIRST + 0x18:FIRST + 0x1C] = like[texture.start + 0x18:texture.start + 0x1C]
