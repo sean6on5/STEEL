@@ -269,6 +269,16 @@ def _sizes(export):
             if (export / name).is_file()]
 
 
+def nhl_only(stats):
+    return {phase: [row for row in stats[phase] if row["league"] == "NHL"] for phase in PHASES}
+
+
+def nhl_span(stats):
+    """The years and games of an NHL career, or None without one."""
+    years = [row["year"] for phase in PHASES for row in stats[phase]]
+    return {"from": min(years) - 1, "to": max(years), "gp": sum(row["gp"] for row in stats["season"])} if years else None
+
+
 class Library:
     """Searchable careers from all exports. Reading them happens in the background."""
 
@@ -469,11 +479,18 @@ class Library:
             db.close()
         return json.loads(row[0]) if row else None
 
-    def many_stats(self, numbers):
-        """{person: stats} for the people asked for. Unknown ones are left out."""
+    def nhl_people(self, people, everyone=False):
+        """The people given, with only their NHL years and games. Those without any are left out,
+        unless `everyone` is set."""
+        stats = self.nhl_stats({person["id"] for person in people})
+        spans = {number: nhl_span(career) for number, career in stats.items()}
+        return [{**person, **(spans[person["id"]] or {"gp": 0})} for person in people if everyone or spans[person["id"]]]
+
+    def nhl_stats(self, numbers):
+        """{person: their NHL seasons} for the people asked for. Unknown ones are left out."""
         db = self._connect()
         try:
-            return {number: json.loads(stats) for number, stats in db.execute("SELECT id, stats FROM people")
+            return {number: nhl_only(json.loads(stats)) for number, stats in db.execute("SELECT id, stats FROM people")
                     if number in numbers}
         finally:
             db.close()

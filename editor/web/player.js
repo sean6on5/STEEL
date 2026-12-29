@@ -757,7 +757,10 @@ function careerStats(page) {
         el("div", { class: "switch", role: "group" }, Object.entries(PHASES).map(([key, label]) => el("button", {
           type: "button", "aria-pressed": String(key === phase), onclick: () => { phase = key; draw(career); } }, label))),
         el("button", { type: "button", onclick: addSeason }, "Add season"),
-        el("button", { type: "button", onclick: () => importCareer(page, career, store) }, "Import career from FHM…")),
+        el("button", { type: "button", onclick: () => importCareer(page, career, store) }, "Import career from FHM…"),
+        el("button", { type: "button", disabled: !career.rows.season.length && !career.rows.playoffs.length, onclick: async () => {
+          if (await clearCareers([db.player.get(page.id)])) load();
+        } }, "Clear career stats…")),
       rows.length ? el("div", { class: "table-scroll" }, el("table", { class: "stats" },
         el("thead", {}, el("tr", {}, ["Season", "Lg", "Team"].map((name) => el("th", { scope: "col" }, name)),
           columns.map((c) => el("th", { scope: "col", class: "right", title: c.title }, c.label)), el("th"))),
@@ -953,7 +956,7 @@ async function importPlayer(selected) {
     const total = found.games.season + found.games.playoffs;
     parts.career.disabled = !total || !found.careerFile;
     parts.career.checked = !parts.career.disabled;
-    games.textContent = !total ? "Career stats (none in the NHL or AHL)"
+    games.textContent = !total ? "Career stats (none in the NHL)"
       : found.careerFile ? `Career stats (${number(found.games.season)} games, ${number(found.games.playoffs)} in the playoffs)`
       : "Career stats (choose nhlng.db on the Career Data tab first)";
     options.hidden = false;

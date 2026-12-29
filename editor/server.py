@@ -19,7 +19,7 @@ from . import APP_NAME, career_tool, fhm_import, gear
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
-from .fhm import PREPARED, Library, fold
+from .fhm import PREPARED, Library, fold, nhl_only
 from .gamefiles import KINDS, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
@@ -243,17 +243,18 @@ class Editor:
     def suggest(self, pid, query):
         roster = self.open_roster()
         bio = roster.player(pid)["values"]
-        return self.library.suggest(bio["first"], bio["last"], bio["born"], roster.is_goalie(pid), query)
+        return self.library.nhl_people(
+            self.library.suggest(bio["first"], bio["last"], bio["born"], roster.is_goalie(pid), query))
 
     def fhm_stats(self, pid, number):
-        """A career from the exports, trimmed to what this file can hold."""
+        """An NHL career from the exports, trimmed to what this file can hold."""
         goalie = self.open_roster().is_goalie(pid)
         stats = self.library.stats(number)
         if stats is None or not self.career:
             raise EditError("Those stats aren't ready yet.")
         answer = {"notes": []}
         for phase in PHASES:
-            answer[phase], notes = self.career.fit(stats[phase], goalie, phase)
+            answer[phase], notes = self.career.fit(nhl_only(stats)[phase], goalie, phase)
             answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
         return answer
 
@@ -264,7 +265,7 @@ class Editor:
         if pid is not None:
             bio, goalie = roster.player(pid)["values"], roster.is_goalie(pid)
             first, last, born = bio["first"], bio["last"], bio["born"]
-        return self.library.suggest(first, last, born, goalie, query, everyone=True)
+        return self.library.nhl_people(self.library.suggest(first, last, born, goalie, query, everyone=True), everyone=True)
 
     def _fhm_person(self, number):
         person = self.library.person(number)
@@ -286,7 +287,7 @@ class Editor:
             "seasons": rated,
             "year": year,
             "attributes": fhm_import.attributes(person, year, limits) if year else {},
-            "games": {phase: sum(row["gp"] for row in person["stats"][phase]) for phase in PHASES},
+            "games": {phase: sum(row["gp"] for row in nhl_only(person["stats"])[phase]) for phase in PHASES},
             "careerFile": bool(self.career),
         }
 
@@ -322,9 +323,10 @@ class Editor:
             if values.get("potential") and "accuracy" in limits and not roster.player(pid)["values"].get("accuracy"):
                 values["accuracy"] = 1  # the game sets both or neither
             roster.edit(pid, values)
-        if "career" in parts:
+        stats = nhl_only(person["stats"])
+        if "career" in parts and any(stats.values()):
             self.career.set_rows(pid, goalie, {
-                phase: self.career.fit(person["stats"][phase], goalie, phase)[0] for phase in PHASES})
+                phase: self.career.fit(stats[phase], goalie, phase)[0] for phase in PHASES})
         return pid
 
     # ── Career Stat Update Tool ────────────────────────────────────────────
@@ -344,6 +346,12 @@ class Editor:
     def career_matches(self):
         with self.lock:
             return career_tool.overview(*self._ready_for_careers())
+
+    def clear_careers(self, players):
+        if not self.career:
+            raise EditError("Choose the nhlng.db to keep career stats in first.")
+        career_tool.clear(self.open_roster(), self.career, players)
+        return {"cleared": len(players)}
 
     def update_careers(self, picks):
         files = self._ready_for_careers()
@@ -495,6 +503,8 @@ def make_server(editor, port=0):
                         answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
                     case ["career", number]:
                         answer = editor.set_career(int(number), body)
+                    case ["career-tool", "clear"]:
+                        answer = editor.clear_careers(body["players"])
                     case ["career-tool"]:
                         answer = editor.update_careers(body["picks"])
                     case ["fhm", "import"]:

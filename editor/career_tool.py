@@ -1,14 +1,14 @@
 """The Career Stat Update Tool: finds everyone in the roster in the FHM data and
-gives them the career stats FHM has."""
+gives them the NHL seasons FHM has. Other leagues are left out."""
 
 from collections import defaultdict
 from difflib import SequenceMatcher
 
 from .career import PHASES
-from .fhm import fold
+from .fhm import fold, nhl_span
 from .player_form import EditError
 
-BRIEF = ("id", "first", "last", "born", "from", "to", "gp")
+BRIEF = ("id", "first", "last", "born")
 SIMILAR = 0.85  # how alike two names are, from 0 to 1
 
 
@@ -45,25 +45,29 @@ class Matcher:
             person["lastKey"] == fold(player["last"]) or SequenceMatcher(None, person["key"], name).ratio() >= SIMILAR)
 
 
-def _brief(person):
-    return person and {key: person[key] for key in BRIEF}
+def _brief(person, stats):
+    return {**{key: person[key] for key in BRIEF}, **nhl_span(stats)}
 
 
 def overview(roster, career, library):
     """Everyone in the roster with their match, and whether their stats already are what FHM has."""
     matcher = Matcher(library.people)
     found = [(player, *matcher.find(player)) for player in roster.players]
-    stats = library.many_stats({person["id"] for _, person, _, _ in found if person})
+    stats = library.nhl_stats({person["id"] for _, person, _, _ in found if person})
     stored, names = career.everyone(), career.names()
     players = []
     for player, person, why, count in found:
         goalie = player["pos"] == "G"
         there = names.get(player["id"])
-        same = person is not None and all(
+        nhl = person is not None and any(stats[person["id"]].values())
+        same = nhl and all(
             stored[goalie, phase].get(player["id"], []) == career.stored_form(stats[person["id"]][phase], goalie, phase)
             for phase in PHASES)
         players.append({
-            "player": player["id"], "person": _brief(person), "why": why, "count": count, "same": same,
+            "player": player["id"], "why": why, "count": count, "same": same,
+            "person": _brief(person, stats[person["id"]]) if nhl else None,
+            "stored": any(player["id"] in rows for rows in stored.values()),
+            "notNhl": person is not None and not nhl,  # only played in the AHL, so there is nothing to copy
             # The same ID can be someone else if the two files don't belong together.
             "otherName": there if there and fold(there) != fold(f"{player['first']} {player['last']}") else None,
         })
@@ -77,13 +81,13 @@ def room(career):
 
 
 def update(roster, career, library, picks):
-    """Replaces the career stats of the players in `picks`, {player ID: FHM person}.
+    """Replaces the career stats of the players in `picks`, {player ID: FHM person}, with their NHL seasons.
     Returns the numbers that were too big for the game."""
     if not isinstance(picks, dict) or not picks:
         raise EditError("Choose at least one player to update.")
     picks = {int(pid): int(number) for pid, number in picks.items()}
     roles = {person["id"]: bool(person["goalie"]) for person in library.people}
-    stats = library.many_stats(set(picks.values()))
+    stats = library.nhl_stats(set(picks.values()))
     careers, notes = {}, []
     for pid, number in picks.items():
         roster.find(pid)
@@ -92,9 +96,20 @@ def update(roster, career, library, picks):
             raise EditError("That player isn't in the FHM data any more. Open the tool again.")
         if roles[number] != goalie:
             raise EditError(f"{roster.full_name(pid)} can't be matched. A goalie only fits a goalie, and a skater a skater.")
+        if not any(stats[number].values()):
+            raise EditError(f"The match for {roster.full_name(pid)} never played in the NHL.")
         careers[pid, goalie] = {}
         for phase in PHASES:
             careers[pid, goalie][phase], cut = career.fit(stats[number][phase], goalie, phase)
             notes += [f"{roster.full_name(pid)}, {note}" for note in cut]
     career.set_careers(careers)
     return notes
+
+
+def clear(roster, career, players):
+    """Deletes all career stats of the players given, whether stored as a skater's or a goalie's."""
+    if not isinstance(players, list) or not players or not all(type(pid) is int for pid in players):
+        raise EditError("Choose at least one player to clear.")
+    for pid in players:
+        roster.find(pid)
+    career.set_careers({(pid, goalie): {phase: [] for phase in PHASES} for pid in players for goalie in (False, True)})

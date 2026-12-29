@@ -6,6 +6,8 @@
  * null as a match leaves the player as they are. */
 let handPicked = { picks: new Map(), done: new Map() };
 
+const NO_TEAM = "none"; // among the checked teams
+
 const WHY = {
   "": () => "",
   several: (m) => `${m.count} people have this name`,
@@ -14,9 +16,10 @@ const WHY = {
   none: () => "Nobody has this name",
 };
 const GROUPS = {
-  check: { label: "To check", has: (r) => !r.item.same && (r.item.why || r.item.otherName) },
-  matched: { label: "Matched", has: (r) => !r.item.same && !r.item.why && !r.item.otherName },
+  check: { label: "To check", has: (r) => !r.item.same && !r.item.notNhl && (r.item.why || r.item.otherName) },
+  matched: { label: "Matched", has: (r) => !r.item.same && !r.item.notNhl && !r.item.why && !r.item.otherName },
   same: { label: "Already up to date", has: (r) => r.item.same },
+  notNhl: { label: "No NHL games", has: (r) => r.item.notNhl },
 };
 
 /** Picks a file with career stats if there is none yet. Returns whether there is one. */
@@ -29,6 +32,26 @@ async function needCareerFile() {
     { label: "Choose nhlng.db…", main: !now.suggestion, give: () => "" }]);
   if (path === null) return false;
   return (await api("/api/career-file", path ? { path } : {})).chosen;
+}
+
+/** Deletes the career stats of some players, after asking. Returns whether it did. */
+async function clearCareers(players) {
+  const many = players.length > 1;
+  const who = many ? `${number(players.length)} players` : nameOf(players[0]);
+  if (!await dialog("Clear career stats?", el("p", {}, `This deletes all regular season and playoff stats of ${who}. Nothing changes in the file until you save.`),
+    [{ label: many ? `Clear ${number(players.length)} players` : "Clear", main: true, give: () => true }])) return false;
+  let cleared = false;
+  await inTurn(async () => {
+    try {
+      const answer = await api("/api/career-tool/clear", { players: players.map((p) => p.id) });
+      players.forEach((p) => handPicked.done.delete(p.id));
+      setUnsaved(answer.unsaved);
+      showProblem(null);
+      note(`Cleared the career stats of ${who}.`);
+      cleared = true;
+    } catch (error) { showProblem(error); }
+  });
+  return cleared;
 }
 
 async function careerTool() {
@@ -74,7 +97,10 @@ async function careerTool() {
       open.setAttribute("aria-expanded", String(!list.hidden));
     } }, "▸");
     return el("li", {}, open, el("label", { class: "check" }, all, `${league.name} (${own.length})`), list);
-  }));
+  }), el("li", {}, el("span"), el("label", { class: "check" }, el("input", { type: "checkbox", onchange: (e) => {
+    teams[e.target.checked ? "add" : "delete"](NO_TEAM);
+    refresh();
+  } }), "Players on no team")));
 
   // ── Players ──
   const list = new List([
@@ -87,7 +113,7 @@ async function careerTool() {
       return person ? `${nameOf(person)}, ${person.from}-${person.to}, ${number(person.gp)} GP` : "None";
     } },
     { label: "Note", width: "190px", value: (r) => picks.has(r.item.player) ? (personOf(r.item) ? "Your match" : "Leave as is")
-      : r.item.otherName ? `${r.item.otherName} in nhlng.db` : WHY[r.item.why](r.item) },
+      : r.item.notNhl ? "Only played in the AHL" : r.item.otherName ? `${r.item.otherName} in nhlng.db` : WHY[r.item.why](r.item) },
   ], { label: "Players on the teams you checked", onSelect: (r) => look(r) });
   const search = el("input", { type: "search", placeholder: "Search these players", "aria-label": "Search these players", oninput: () => draw() });
   const switcher = el("div", { class: "switch", role: "group" });
@@ -106,6 +132,10 @@ async function careerTool() {
   const refresh = () => {
     const teamOf = new Map();
     for (const m of db.memberships) if (teams.has(m.team) && !teamOf.has(m.player)) teamOf.set(m.player, db.team.get(m.team).abbr);
+    if (teams.has(NO_TEAM)) {
+      const placed = new Set(db.memberships.filter((m) => db.team.has(m.team)).map((m) => m.player));
+      for (const p of db.players) if (!placed.has(p.id)) teamOf.set(p.id, "");
+    }
     shown = [...teamOf].filter(([id]) => everyone.has(id) && db.player.has(id))
       .map(([id, team]) => ({ key: String(id), item: everyone.get(id), player: db.player.get(id), team }));
     draw();
@@ -114,7 +144,7 @@ async function careerTool() {
   // ── The match of one player ──
   const title = el("span");
   const leave = el("button", { type: "button", onclick: () => choose(null) }, "Leave this player as is");
-  const query = el("input", { type: "search", placeholder: "Search everyone in the FHM data", "aria-label": "Search the FHM data" });
+  const query = el("input", { type: "search", placeholder: "Search everyone with NHL games in the FHM data", "aria-label": "Search the FHM data" });
   const candidates = new List([
     { label: "Likely matches", width: "200px", value: (r) => r.order, text: (r) => r.item.why },
     { label: "Name", value: (r) => r.item.last, text: (r) => nameOf(r.item) },
@@ -158,19 +188,28 @@ async function careerTool() {
   // ── The whole update ──
   const status = el("p", { role: "status" });
   const summary = el("p");
+  const clear = el("button", { type: "button", disabled: true, onclick: async () => {
+    if (!await clearCareers(shown.filter((r) => r.item.stored).map((r) => r.player))) return;
+    showDetail();
+    await match();
+  } });
   const go = el("button", { type: "button", disabled: true });
   const count = () => {
+    // Players who only played in the AHL aren't missing a match, they have nothing to copy.
     const ready = shown.filter((r) => changes(r.item)).length;
-    const left = shown.filter((r) => !personOf(r.item)).length;
+    const left = shown.filter((r) => !personOf(r.item) && !(r.item.notNhl && !picks.has(r.item.player))).length;
+    const stored = shown.filter((r) => r.item.stored).length;
     go.disabled = !ready;
-    summary.textContent = !shown.length ? "" : `${number(ready)} player${ready === 1 ? "" : "s"} will get new career stats in place of their old ones.${
+    clear.disabled = !stored;
+    clear.textContent = `Clear stats of ${number(stored)} player${stored === 1 ? "" : "s"}…`;
+    summary.textContent = !shown.length ? "" : `${number(ready)} player${ready === 1 ? "" : "s"} will get their NHL seasons in place of their old career stats.${
       left ? ` ${number(left)} without a match stay${left === 1 ? "s" : ""} as is.` : ""}`;
   };
   const body = el("div", { class: "tool-body", hidden: true },
     el("div", {}, tree),
     el("div", {}, el("div", { class: "row-buttons" }, switcher, search), list.node, matcher, candidates.node));
 
-  whenFhmReady(status, async () => {
+  const match = async () => {
     try {
       status.hidden = false;
       status.textContent = "Matching your players…";
@@ -181,9 +220,10 @@ async function careerTool() {
       body.hidden = false;
       refresh();
     } catch (error) { status.hidden = false; status.textContent = error.message; }
-  });
+  };
+  whenFhmReady(status, match);
 
-  const wanted = await dialog("Career Stat Update Tool", el("div", { class: "import tool-frame" }, status, body, summary),
+  const wanted = await dialog("Career Stat Update Tool", el("div", { class: "import tool-frame" }, status, body, el("div", { class: "row-buttons" }, clear, summary)),
     [{ label: "Update career stats", main: true, node: go, give: () =>
       Object.fromEntries(shown.filter((r) => changes(r.item)).map((r) => [r.item.player, personOf(r.item).id])) }], { wide: true, tool: true });
   if (!wanted) return;

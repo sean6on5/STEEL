@@ -1,7 +1,8 @@
 import unittest
+from unittest.mock import patch
 
 from editor import career_tool
-from editor.fhm import _straighten, fold
+from editor.fhm import _straighten, fold, nhl_only
 from editor.player_form import EditError
 from tests.test_fhm_import import FhmImportTest as Setup
 
@@ -65,11 +66,49 @@ class CareerToolTest(unittest.TestCase):
         self.editor.use_career_file(self.editor.career.db.path)
         self.assertTrue(self.one(100)["same"])
 
+    def test_only_the_nhl(self):
+        ahl = {"year": 1983, "league": "AHL", "team": "", "gp": 9, "g": 1, "a": 1, "pts": 2}
+        real = self.library.stats
+        messier, starter = self.number("Messier"), self.number("Starter")
+        def stats(number):
+            if number == starter:
+                return {"season": [ahl], "playoffs": []}
+            found = real(number)
+            return {**found, "season": [ahl, *found["season"]]}
+        def nhl_stats(numbers):
+            return {number: nhl_only(stats(number)) for number in numbers}
+        with patch.object(self.library, "nhl_stats", nhl_stats), patch.object(self.library, "stats", stats):
+            self.editor.import_person(messier, 1984, ["bio"], 100, same_age=True)
+            self.assertEqual((self.one(100)["person"]["gp"], self.one(100)["person"]["from"]), (73, 1983))
+            self.assertEqual([p["last"] for p in self.editor.suggest(100, "s")], ["Messier"])
+            self.assertEqual([row["league"] for row in self.editor.fhm_stats(100, messier)["season"]], ["NHL"])
+            self.editor.update_careers({"100": messier})
+            self.assertEqual([row["league"] for row in self.editor.career_of(100)["rows"]["season"]], ["NHL"])
+            self.assertTrue(self.one(100)["same"])
+            with self.assertRaises(EditError):
+                self.editor.update_careers({"100": starter})
+            self.editor.import_person(starter, 1984, ["bio"], 100)
+            self.assertEqual((self.one(100)["person"], self.one(100)["notNhl"], self.one(100)["same"]), (None, True, False))
+
+    def test_clear(self):
+        others = {p["id"]: self.editor.career_of(p["id"])["rows"] for p in self.editor.roster.players if p["id"] != 100}
+        self.assertTrue(self.one(100)["stored"])
+        self.editor.clear_careers([100])
+        self.assertEqual(self.editor.career_of(100)["rows"], {"season": [], "playoffs": []})
+        self.assertFalse(self.one(100)["stored"])
+        self.assertEqual({pid: self.editor.career_of(pid)["rows"] for pid in others}, others)
+        self.editor.save()
+        self.editor.use_career_file(self.editor.career.db.path)
+        self.assertEqual(self.editor.career_of(100)["rows"], {"season": [], "playoffs": []})
+
     def test_refusals_change_nothing(self):
         before = self.editor.career.db.to_bytes()
         for picks in ({}, None, {"100": 9999}, {"987654": self.number("Messier")}, {"100": self.number("Pads")}):
             with self.assertRaises(EditError):
                 self.editor.update_careers(picks)
+        for players in ([], None, "100", [987654], ["100"]):
+            with self.assertRaises(EditError):
+                self.editor.clear_careers(players)
         self.assertEqual(self.editor.career.db.to_bytes(), before)
 
 
