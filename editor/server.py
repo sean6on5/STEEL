@@ -570,6 +570,8 @@ def make_server(editor, port=0):
                 match parts:
                     case ["player", number]:
                         answer = editor.open_roster().edit(int(number), body["changes"])
+                    case ["team", team, "player", number]:
+                        answer = editor.open_roster().set_member(int(team), int(number), body)
                     case ["transactions"]:
                         editor.open_roster().transactions.make(body["moves"])
                         answer = editor.open_roster().transactions.state()
