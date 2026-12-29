@@ -11,6 +11,7 @@ from .images import ImageError
 from .masks import plain_header
 
 STEP = 64  # files start at a multiple of this
+HEADER = 128  # of a .dds
 
 
 def _entries(data):
@@ -26,7 +27,7 @@ def _entries(data):
 
 
 def _find(data):
-    """(every entry, the entry with the picture, the picture)"""
+    """(every entry, the entry with the picture, the picture, its .dds header)"""
     try:
         entries = _entries(data)
         for entry in entries:
@@ -34,7 +35,7 @@ def _find(data):
             if len(inside) > 5:
                 inside = archives.unpack(inside)
                 if inside.startswith(b"DDS "):
-                    return entries, entry, images.read(inside)
+                    return entries, entry, images.read(inside), inside[:HEADER]
                 if inside.startswith(b"XPR2"):
                     raise ImageError("Pictures can only be imported into a PS3 mod, and this is an Xbox 360 file.")
     except (struct.error, IndexError, ValueError) as ex:
@@ -48,13 +49,15 @@ def picture(data):
 
 def replace(data, new):
     """The archive with another picture. It's stored uncompressed, whatever the .dds was."""
-    entries, (listed, start, size), old = _find(data)
+    entries, (listed, start, size), old, head = _find(data)
     if (new.width, new.height) != (old.width, old.height):
         raise ImageError(f"That DDS is {new.width} × {new.height}. This picture has to be {old.width} × {old.height}. "
                          "Save it in that size in Photoshop and import it again.")
     new = images.plain(new)
     single = images.Texture("BGRA", new.width, new.height, new.pixels)
-    fresh = plain_header(single) + single.pixels
+    made = plain_header(single)
+    # The game's own header only differs in bytes that programs may use as they like, so it can stay.
+    fresh = (head if (head[:32], head[76:]) == (made[:32], made[76:]) else made) + single.pixels
     after = [entry for entry in entries if entry[1] > start]
     follows = min((entry[1] for entry in after), default=start + size)
     room = -(start + len(fresh)) % STEP if after else 0

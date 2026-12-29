@@ -131,6 +131,20 @@ class ServerTest(unittest.TestCase):
             ("/api/team/0/jersey/x", {"changes": {}}), ("/api/team/0/gear/pads", {}), ("/api/team/0/jersey/1/fold", {}))],
             [422, 400, 422, 400, 422, 404])
 
+    def test_copy_a_teams_look(self):
+        mod = self.folder / "mod"
+        (mod / "fe").mkdir(parents=True)
+        self.post("/api/open", {"path": self.roster})
+        self.post("/api/folder/mod", {"path": str(mod)})
+        groups = self.json("GET", "/api/team/1/look/0?keep=1")[1]["groups"]
+        self.assertTrue(next(item for group in groups for item in group["items"] if item["key"] == "colors")["on"])
+        status, answer = self.post("/api/team/1/look", {"from": 0, "keep": True, "items": ["colors"]})
+        self.assertEqual((status, answer["values"]["color:0"], answer["copied"], answer["unsaved"]),
+                         (200, "#ff6603", {"files": 0, "replaced": 0, "notes": []}, ["Roster.db"]))
+        self.assertEqual(self.post("/api/team/1/look", {"from": 0, "items": ["banner"]})[0], 422)
+        self.assertEqual(self.post("/api/team/1/look", {"items": ["colors"]})[0], 400)
+        self.assertEqual(self.json("GET", "/api/team/1/look/1")[0], 422)
+
     def test_team_players(self):
         self.post("/api/open", {"path": self.roster})
         status, answer = self.post("/api/team/0/player/100", {"number": 12, "captaincy": "A"})
@@ -204,6 +218,16 @@ class ServerTest(unittest.TestCase):
         status, answer = self.post("/api/save-as", {})
         self.assertEqual((status, answer["file"]["name"], answer["unsaved"]), (200, "New.db", []))
         self.assertEqual(Path(self.roster).read_bytes(), original)
+
+    def test_arena_data(self):
+        self.post("/api/open", {"path": self.roster})
+        page = self.json("GET", "/api/arena/7/data")[1]
+        self.assertEqual((page["values"]["goal"], page["files"]["goal"]["from"], page["ready"]), (5, None, False))
+        self.assertIn("goal", self.json("GET", "/api/schema")[1]["arena"]["fields"])
+        status, answer = self.post("/api/arena/7", {"changes": {"goal": 6, "name": "Rogers Place"}})
+        self.assertEqual((status, answer["values"]["goal"], answer["arena"]["name"], answer["unsaved"]),
+                         (200, 6, "Rogers Place", ["Roster.db"]))
+        self.assertEqual(self.post("/api/arena/7", {"changes": {"goal": 5000}})[0], 422)
 
     def test_import_and_export_an_arena_texture(self):
         self.assertEqual(self.json("GET", "/api/arena/7")[0], 422)  # no roster open
