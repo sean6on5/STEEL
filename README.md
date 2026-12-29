@@ -54,7 +54,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
-**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import and texts you change go into your mod.
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that textures you import and texts you change go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
@@ -70,6 +70,14 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Team data.** The Team Data tab of a team changes its names, arena, colors, league, rivals and the numbers the game uses for its art, audio, tunnel and spotlight.
 - The game's menus take the names of teams from the language file, by the art abbreviation. Those are in their own box there. Match to the team name fills them in from the name, city and abbreviation, after showing you what changes.
+
+**Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
+- Import DDS… puts a `.dds` in your mod folder. If your mod has that file, only that texture in it is replaced, and the first time the old file is kept beside it as a `.bak`. If not, your mod gets a copy of the original game's file with the new texture in it. The original game's files are never changed.
+- Logos and menu pictures have to keep their size. They can be 32-bit, 24-bit or DXT, and are stored as 32-bit.
+- The other textures can be any size with the same shape, up to 4096, such as 2048 × 2048 for a jersey. They need mipmaps. A `.dds` in another format than the one shown under them is converted when you import it.
+- If neither game has a file for a jersey's numbers yet, importing makes one from the closest jersey. The other textures in it are still that jersey's until you import those too.
+- Copy from another uniform… replaces one of those files with the one from another of the team's uniforms, with every texture in it.
+- PS3 only.
 
 **Jerseys.** The Jerseys tab has a team's jerseys in the game's order, with the game's own pictures. A jersey is `jersey_[cut]_[art ID]_[variant]` in the game files.
 - Add jersey lists every jersey in your game files and roster, starting with the team's own art ID and the ones no team uses. Any other can be added by its numbers.
@@ -102,7 +110,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
 
 **Mask textures (PS3).** The Import DDS and Export DDS buttons on a goalie's Equipment tab work on the mask style and paint that are chosen.
-- The .dds has to be 512 × 512, DXT1 (BC1), with mipmaps, like the game's own.
+- The .dds has to be 512 × 512 with mipmaps. The game's own are DXT1 (BC1), and DXT3, DXT5 and uncompressed ones are converted to that when you import them.
 - Importing writes `rendering/goaliehelmet/goaliehelmet_[style]_[paint]_cm.rpsgl` in your mod folder. If your mod has that file, it's replaced, and the first one is kept beside it as a `.bak` file. If not, it's created. The original game is never changed.
 - For a paint that doesn't exist yet, choose Other number… in the Mask Paint list first.
 

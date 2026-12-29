@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, career_tool, fhm_import, gear, images, masks, models
+from . import APP_NAME, career_tool, dxt, fhm_import, gear, images, masks, models, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -38,6 +38,7 @@ STATIC = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 MAX_BODY = 1024 * 1024
+NUMBERS = r"[0-9]{1,6}(?:_[0-9]{1,6}){0,2}"
 
 
 class PickerUnavailable(Exception):
@@ -282,9 +283,19 @@ class Editor:
 
     def import_mask(self, style, paint):
         """Asks for a .dds and puts it in the mod as a mask paint."""
-        path = self.picker("open-dds", self.dds_folder, f"Choose the DDS for mask style {style}, paint {paint}")
-        if not path:
+        written = self.import_dds(f"Choose the DDS for mask style {style}, paint {paint}",
+                                  lambda data: (*self.game.write_mask(style, paint, data), dxt.note(data, "DXT1")))
+        if not written:
             return {"done": False}
+        path, replaced, note = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "note": note}
+
+    def import_dds(self, title, write):
+        """Asks for a .dds and gives its bytes to `write`, which puts it in the mod. Returns what that returns, or None
+        if no file was chosen."""
+        path = self.picker("open-dds", self.dds_folder, title)
+        if not path:
+            return None
         self.dds_folder = os.path.dirname(path)
         try:
             with open(path, "rb") as f:
@@ -294,11 +305,58 @@ class Editor:
         with self.lock:
             self.read_game()  # the mod may have changed since
             try:
-                written, replaced = self.game.write_mask(style, paint, data)
+                return write(data)
             except images.ImageError as ex:
                 raise EditError(str(ex)) from ex
-            self.read_game()
-        return {"done": True, "file": os.path.basename(written), "replaced": replaced}
+            finally:
+                self.read_game()
+
+    def export_dds(self, data, name):
+        """Saves a .dds where the person wants it."""
+        path = self.picker("save-dds", self.dds_folder, name)
+        if not path:
+            return {"done": False}
+        self.dds_folder = os.path.dirname(path)
+        masks.write(os.path.abspath(path), data)
+        return {"done": True, "file": os.path.basename(path)}
+
+    def import_art(self, key, numbers):
+        """Asks for a .dds and puts it in the mod as a team logo or a part of a uniform."""
+        slot = teamart.find(key, numbers)
+
+        def write(data):
+            made = teamart.put(self.game, key, numbers, data)
+            return *made, dxt.note(data, teamart.kind(self.game, key, numbers))
+        written = self.import_dds(f"Choose the DDS for: {slot.title}", write)
+        if not written:
+            return {"done": False}
+        path, replaced, made_from, note = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "madeFrom": made_from, "note": note}
+
+    def export_art(self, key, numbers):
+        self.read_game()
+        try:
+            data, name = teamart.export(self.game, key, numbers)
+        except images.ImageError as ex:
+            raise EditError(str(ex)) from ex
+        return self.export_dds(data, name)
+
+    def copy_art(self, key, source, numbers):
+        """Copies a whole file of a logo or uniform from another one."""
+        with self.lock:
+            self.read_game()  # the mod may have changed since
+            try:
+                path, replaced = teamart.copy(self.game, key, source, numbers)
+            except images.ImageError as ex:
+                raise EditError(str(ex)) from ex
+            finally:
+                self.read_game()
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced}
+
+    def art_picture(self, key, numbers):
+        game = self.game
+        stamp = teamart.stamp(game, key, numbers)
+        return ((lambda: teamart.png(game, key, numbers)), stamp) if stamp else None
 
     def export_mask(self, style, paint):
         """Saves a mask paint as a .dds, where the person wants it."""
@@ -306,12 +364,7 @@ class Editor:
         found = self.game.layers("mask", paint, style)
         if not found or found[0].kind not in images.BLOCKS:
             raise EditError(f"Your game files have no texture for mask style {style}, paint {paint}.")
-        path = self.picker("save-dds", self.dds_folder, f"goaliehelmet_{style}_{paint}_cm.dds")
-        if not path:
-            return {"done": False}
-        self.dds_folder = os.path.dirname(path)
-        masks.write(os.path.abspath(path), masks.to_dds(found[0]))
-        return {"done": True, "file": os.path.basename(path)}
+        return self.export_dds(masks.to_dds(found[0]), f"goaliehelmet_{style}_{paint}_cm.dds")
 
     def open_roster(self):
         if not self.roster:
@@ -543,7 +596,12 @@ def make_server(editor, port=0):
 
         def _picture(self, parts):
             m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
-            if m and m[4]:
+            if m and m[1] in teamart.ALL:
+                try:
+                    found = editor.art_picture(m[1], [int(n) for n in m.groups()[1:] if n])
+                except LookupError:
+                    found = None
+            elif m and m[4]:
                 found = editor.jersey_picture(*m.groups()[1:]) if m[1] == "jersey" else None
             else:
                 found = editor.picture(*m.groups()[:3]) if m else None
@@ -607,6 +665,8 @@ def make_server(editor, port=0):
                 case ["loc"]:
                     with editor.lock:
                         return editor.texts()
+                case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
+                    return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
                 case ["jerseys"]:
                     return editor.all_jerseys()
                 case ["team-gear", team]:
@@ -650,6 +710,11 @@ def make_server(editor, port=0):
                     return {"saved": editor.save_as(), **editor.state()}
                 case ["mask", ("import" | "export") as way, style, paint] if style.isdecimal() and paint.isdecimal():
                     return (editor.import_mask if way == "import" else editor.export_mask)(int(style), int(paint))
+                case ["art", ("import" | "export") as way, key, numbers] if re.fullmatch(NUMBERS, numbers):
+                    work = editor.import_art if way == "import" else editor.export_art
+                    return work(key, [int(n) for n in numbers.split("_")])
+                case ["art", "copy", key, numbers] if re.fullmatch(NUMBERS, numbers) and re.fullmatch(NUMBERS, body["from"]):
+                    return editor.copy_art(key, *([int(n) for n in one.split("_")] for one in (body["from"], numbers)))
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
             with editor.lock:

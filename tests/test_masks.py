@@ -56,8 +56,14 @@ class MaskTest(unittest.TestCase):
         self.assertEqual(masks.from_dds(dds(dx10=71), "a"), made)
         self.assertEqual(masks.from_dds(dds(copies=8), "a"), made)  # down to 4 by 4
 
+    def test_other_formats_become_dxt1(self):
+        for kind in (b"DXT3", b"DXT5"):
+            self.assertEqual(masks.from_dds(dds(kind=kind), "a"), masks.from_dds(dds(), "a"))
+        plain = masks.to_dds(images.plain(images.read(dds(0xFFFF))))
+        self.assertEqual(images.rows(images.read(masks.from_dds(plain, "a"))), images.rows(images.read(dds(0xFFFF))))
+
     def test_what_the_game_cannot_use(self):
-        for data, why in ((dds(side=1024, copies=11), "1024 × 1024, DXT1"), (dds(kind=b"DXT5"), "DXT5"),
+        for data, why in ((dds(side=1024, copies=11), "1024 × 1024"),
                           (dds(copies=1), "no mipmaps"), (dds(copies=4), "only some"), (dds()[:5000], "damaged"),
                           (dds(dx10=98), "format"), (b"8BPS", "isn't a DDS"), (b"DDS ", "damaged")):
             with self.assertRaisesRegex(images.ImageError, why):

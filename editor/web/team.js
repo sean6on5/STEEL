@@ -103,6 +103,7 @@ function teamData(t) {
     live(page, () => logo.replaceChildren(pictureOf("logo", valueOf(page, "art")) || ""));
     return [
       logo,
+      artBox(page, "logo", String(valueOf(page, "art")), "Logo textures"),
       fieldsOf(page, ["name", "abbr", "city", ["Arena", arena], ["Color 1", color(0)], ["Color 2", color(1)]].map((entry) => typeof entry === "string" ? line(entry) : entry)),
       teamTexts(page, t),
       box("League", fieldsOf(page, ["league", "group", "conference", "division", "rival1", "rival2", "affiliate"].map(line)), control(page, "active")),
@@ -169,7 +170,109 @@ function jerseyRow(page, t, j, i, count, stores, isStorage) {
       el("div", { class: "jersey-fields" }, ["called", "cut", "art", "variant"].map(labeled)),
       el("div", { class: "row-buttons" }, ["default", "light", "helmetLogo", "helmetNumbers", "laces", "locked"].map(made)),
       missing && el("p", { class: "quiet" }, "Your game files have no menu picture for these numbers, so check the art ID and variant."),
-      j.called === OWN_NAME && ownName(page, j)));
+      j.called === OWN_NAME && ownName(page, j),
+      artBox(page, "uniform", jerseyKey(j), "Textures")));
+}
+
+// ── Textures ───────────────────────────────────────────────────────────────
+
+const openArt = new Set(); // which boxes of textures are open, as "uniform/1_0_0"
+// The files a uniform is made of, by the first texture of each.
+const PIECES = { uniformmenu: "Menu picture", uniformjersey: "Jersey", uniformplaces: "Name map", uniformpants: "Pants", uniformsocks: "Socks", uniformhelmet: "Helmet logos" };
+const FORMATS = { BGRA: "32-bit" };
+
+/** The textures of a logo or uniform, with buttons to replace each with a .dds. They're only read once it's opened. */
+function artBox(page, what, numbers, title) {
+  const id = `${what}/${numbers}`;
+  const inside = el("div", { class: "art-box" });
+  const fill = async () => {
+    try {
+      const { slots } = await api(`/api/art/${id}`);
+      const tiles = (some) => el("div", { class: "art-tiles" }, some.map((s) => artTile(page, id, numbers, s, fill)));
+      if (what === "logo") return inside.replaceChildren(tiles(slots)); // each is a file of its own
+      inside.replaceChildren(...[...groupBy(slots, (s) => s.file).values()].map((some) => {
+        const title = PIECES[some[0].key];
+        return el("section", { class: "art-group", "aria-label": title }, el("div", { class: "row-buttons" },
+          el("strong", {}, title), el("span", { class: "quiet" }, some[0].file),
+          el("button", { type: "button", "aria-label": `Copy ${title.toLowerCase()} from another uniform`, "data-focus": `art:${id}:${some[0].key}:copy`,
+            onclick: () => copyPiece(page, numbers, some[0], title) }, "Copy from another uniform…")), tiles(some));
+      }));
+    } catch (error) {
+      showProblem(error);
+    }
+  };
+  const remember = (key, open) => { if (open) openArt.add(key); else openArt.delete(key); };
+  const node = el("details", { class: "art", open: openArt.has(id), ontoggle: () => { remember(id, node.open); if (node.open && !inside.firstChild) fill(); } },
+    el("summary", { "data-focus": `art:${id}` }, title), inside);
+  return node;
+}
+
+/** Replaces a piece of a uniform, with all its textures, with the one from another of the team's uniforms. */
+async function copyPiece(page, numbers, slot, title) {
+  const others = [...new Map(page.data.jerseys.map((j) => [jerseyKey(j), j]))].filter(([key]) => key !== numbers);
+  const from = await new Promise((resolve) => {
+    let chosen = null;
+    const choices = others.map(([key, j]) => {
+      const button = el("button", { type: "button", disabled: true, onclick: () => { chosen = key; node.close(); } });
+      const picture = el("img", { src: `/picture/${slot.key}/${key}?${pictureRound}`, alt: "", onload: () => { button.disabled = false; },
+        onerror: () => picture.replaceWith(el("span", { class: "blank" }, "Not in your game files")) });
+      button.append(el("span", { class: "art-picture" }, picture), el("span", {}, jerseyName(page, j)), el("span", { class: "quiet" }, key));
+      return button;
+    });
+    const node = el("dialog", { class: "wide", "aria-label": `Copy ${title.toLowerCase()}`, onclose: () => { node.remove(); resolve(chosen); } },
+      el("h2", {}, `Copy ${title.toLowerCase()} from another uniform`),
+      el("p", {}, others.length ? `Every texture in ${slot.file} is replaced in your mod folder.` : "This team has no other uniforms."),
+      el("div", { class: "results" }, el("div", { class: "heads art-choices" }, choices)),
+      el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => node.close() }, "Cancel")));
+    document.body.append(node);
+    node.showModal();
+  });
+  if (!from) return;
+  note("");
+  try {
+    const answer = await api(`/api/art/copy/${slot.key}/${numbers}`, { from });
+    showProblem(null);
+    schema = await api("/api/schema");
+    pictureRound++;
+    note(`${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder with a copy of ${from}.`);
+    if (teamSheet === page) page.build();
+  } catch (error) {
+    showProblem(error);
+  }
+}
+
+function artTile(page, id, numbers, slot, refill) {
+  const run = async (way) => {
+    buttons.forEach((button) => { button.disabled = true; });
+    note(way === "import" ? "Importing. A large DDS in another format can take up to half a minute." : "");
+    try {
+      const answer = await api(`/api/art/${way}/${slot.key}/${numbers}`, {});
+      showProblem(null);
+      if (!answer.done) note("");
+      if (answer.done && way === "export") note(`Exported ${answer.file}.`);
+      if (answer.done && way === "import") {
+        schema = await api("/api/schema"); // a new file can be the first picture of a jersey or logo
+        pictureRound++;
+        const done = answer.madeFrom ? `Added ${answer.file} to your mod folder. Anything else in that file is a copy of ${answer.madeFrom}, so import those textures too.`
+          : `${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`;
+        note([done, answer.note].filter(Boolean).join(" "));
+        if (teamSheet === page) return page.build();
+      }
+    } catch (error) {
+      note("");
+      showProblem(error);
+    }
+    refill();
+  };
+  const buttons = [["import", "Import DDS…", slot.importable], ["export", "Export", slot.from]].map(([way, label, on]) =>
+    el("button", { type: "button", disabled: !on, "aria-label": `${label} ${slot.title}`, "data-focus": `art:${id}:${slot.key}:${way}`, onclick: () => run(way) }, label));
+  const where = { mod: "Your mod", original: "Original game" }[slot.from] || "Not in your game files";
+  return el("div", { class: "art-tile" },
+    el("div", { class: "art-picture" }, slot.from && el("img", { src: `/picture/${slot.key}/${numbers}?${pictureRound}`, alt: "", loading: "lazy" })),
+    el("strong", {}, slot.title),
+    el("span", { class: "quiet" }, slot.from ? `${slot.width} × ${slot.height}, ${FORMATS[slot.kind] || slot.kind}` : slot.file),
+    el("span", { class: "quiet" }, where),
+    el("div", { class: "row-buttons" }, buttons));
 }
 
 /** The name of a jersey in the language file. */

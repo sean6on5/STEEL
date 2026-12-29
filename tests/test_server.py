@@ -196,7 +196,7 @@ class ServerTest(unittest.TestCase):
         self.post("/api/folder/mod", {"path": str(mod)})
         for replaced in (False, True):
             status, answer = self.post("/api/mask/import/0/7", {})
-            self.assertEqual((status, answer), (200, {"done": True, "file": "goaliehelmet_0_7_cm.rpsgl", "replaced": replaced}))
+            self.assertEqual((status, answer), (200, {"done": True, "file": "goaliehelmet_0_7_cm.rpsgl", "replaced": replaced, "note": None}))
         self.assertTrue((mod / PATH.format(0, 7)).is_file())
         self.picked = str(self.folder / "out.dds")
         self.assertTrue(self.post("/api/mask/export/0/7", {})[1]["done"])
@@ -205,6 +205,22 @@ class ServerTest(unittest.TestCase):
         status, answer = self.post("/api/mask/import/0/7", {})
         self.assertEqual((status, "no mipmaps" in answer["error"]), (422, True))
         self.assertEqual(self.post("/api/mask/import/-1/7", {})[0], 404)
+
+    def test_import_and_export_a_logo(self):
+        mod, logo = self.folder / "mod", "fe/ion/artassets/teamlogos/t7.big"
+        (mod / logo).parent.mkdir(parents=True)
+        (mod / logo).write_bytes(card((255, 0, 0, 255)))
+        self.post("/api/folder/mod", {"path": str(mod)})
+        slots = self.json("GET", "/api/art/logo/7")[1]["slots"]
+        self.assertEqual([slot["key"] for slot in slots if slot["from"] == "mod"], ["logomain"])
+        self.assertEqual(self.request("GET", "/picture/logomain/7")[0], 200)
+        self.assertEqual(self.request("GET", "/picture/logomain/7_1_1")[0], 404)
+        self.picked = str(self.folder / "out.dds")
+        self.assertTrue(self.post("/api/art/export/logomain/7", {})[1]["done"])
+        self.assertEqual(self.post("/api/art/import/logomain/7", {})[1]["replaced"], True)
+        self.assertEqual(self.post("/api/art/import/logowide/7", {})[0], 422)  # nothing to start from
+        self.assertEqual(self.post("/api/art/import/logomain/7_1_0", {})[0], 404)
+        self.assertEqual(self.json("GET", "/api/art/nothing/7")[0], 404)
 
     def test_game_folders(self):
         root = self.folder / "game" / "USRDIR"

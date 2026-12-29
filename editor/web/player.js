@@ -616,7 +616,7 @@ function maskTexture(page, changed) {
         gear3d.renew(`mask_${style}`, paint);
         page.redraw.forEach((draw) => draw());
         changed();
-        note(`${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`);
+        note([`${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`, answer.note].filter(Boolean).join(" "));
       }
     } catch (error) {
       showProblem(error);
