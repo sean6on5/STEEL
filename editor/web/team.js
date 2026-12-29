@@ -312,19 +312,22 @@ function choosePreviews(page, found, only) {
 function artTile(page, id, numbers, slot, refill) {
   const run = async (way) => {
     buttons.forEach((button) => { button.disabled = true; });
-    note("");
+    note(way === "import" ? "Importing. A large DDS in another format can take up to half a minute." : "");
     try {
       const answer = await api(`/api/art/${way}/${slot.key}/${numbers}`, {});
       showProblem(null);
+      if (!answer.done) note("");
       if (answer.done && way === "export") note(`Exported ${answer.file}.`);
       if (answer.done && way === "import") {
         schema = await api("/api/schema"); // a new file can be the first picture of a jersey or logo
         pictureRound++;
-        note(answer.madeFrom ? `Added ${answer.file} to your mod folder. Anything else in that file is a copy of ${answer.madeFrom}, so import those textures too.`
-          : `${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`);
+        const done = answer.madeFrom ? `Added ${answer.file} to your mod folder. Anything else in that file is a copy of ${answer.madeFrom}, so import those textures too.`
+          : `${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`;
+        note([done, answer.note].filter(Boolean).join(" "));
         if (teamSheet === page) return page.build();
       }
     } catch (error) {
+      note("");
       showProblem(error);
     }
     refill();

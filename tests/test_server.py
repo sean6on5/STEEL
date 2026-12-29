@@ -263,7 +263,7 @@ class ServerTest(unittest.TestCase):
         self.post("/api/folder/mod", {"path": str(mod)})
         for replaced in (False, True):
             status, answer = self.post("/api/mask/import/0/7", {})
-            self.assertEqual((status, answer), (200, {"done": True, "file": "goaliehelmet_0_7_cm.rpsgl", "replaced": replaced}))
+            self.assertEqual((status, answer), (200, {"done": True, "file": "goaliehelmet_0_7_cm.rpsgl", "replaced": replaced, "note": None}))
         self.assertTrue((mod / PATH.format(0, 7)).is_file())
         self.picked = str(self.folder / "out.dds")
         self.assertTrue(self.post("/api/mask/export/0/7", {})[1]["done"])

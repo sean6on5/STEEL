@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, career_tool, fhm_import, gear, images, masks, models, namemaps, preview, teamart
+from . import APP_NAME, arena_data, arenas, career_tool, dxt, fhm_import, gear, images, masks, models, namemaps, preview, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -291,8 +291,11 @@ class Editor:
     def import_mask(self, style, paint):
         """Asks for a .dds and puts it in the mod as a mask paint."""
         written = self.import_dds(f"Choose the DDS for mask style {style}, paint {paint}",
-                                  lambda data: self.game.write_mask(style, paint, data))
-        return {"done": True, "file": os.path.basename(written[0]), "replaced": written[1]} if written else {"done": False}
+                                  lambda data: (*self.game.write_mask(style, paint, data), dxt.note(data, "DXT1")))
+        if not written:
+            return {"done": False}
+        path, replaced, note = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "note": note}
 
     def import_dds(self, title, write):
         """Asks for a .dds and gives its bytes to `write`, which puts it in the mod. Returns what that returns, or None
@@ -327,12 +330,15 @@ class Editor:
     def import_art(self, key, numbers):
         """Asks for a .dds and puts it in the mod as a team logo or a part of a uniform."""
         slot = teamart.find(key, numbers)
-        written = self.import_dds(f"Choose the DDS for: {slot.title}",
-                                  lambda data: teamart.put(self.game, key, numbers, data))
+
+        def write(data):
+            made = teamart.put(self.game, key, numbers, data)
+            return *made, dxt.note(data, teamart.kind(self.game, key, numbers))
+        written = self.import_dds(f"Choose the DDS for: {slot.title}", write)
         if not written:
             return {"done": False}
-        path, replaced, made_from = written
-        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "madeFrom": made_from}
+        path, replaced, made_from, note = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "madeFrom": made_from, "note": note}
 
     def export_art(self, key, numbers):
         self.read_game()

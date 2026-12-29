@@ -82,7 +82,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
 - Import DDS… puts a `.dds` in your mod folder. If your mod has that file, only that texture in it is replaced, and the first time the old file is kept beside it as a `.bak`. If not, your mod gets a copy of the original game's file with the new texture in it. The original game's files are never changed.
 - Logos and menu pictures have to keep their size. They can be 32-bit, 24-bit or DXT, and are stored as 32-bit.
-- The other textures can be any size with the same shape, up to 4096, such as 2048 × 2048 for a jersey. They need the format shown under them and mipmaps.
+- The other textures can be any size with the same shape, up to 4096, such as 2048 × 2048 for a jersey. They need mipmaps. A `.dds` in another format than the one shown under them is converted when you import it.
 - If neither game has a file for a jersey's numbers yet, importing makes one from the closest jersey. The other textures in it are still that jersey's until you import those too.
 - Make from textures draws the jersey's menu picture from its color, shine and folds, and puts it in the mod. Make menu pictures… at the top of the tab does it for several jerseys at once. It needs Blender 5.2 or newer and the scene from the Jersey Preview Creator (`NHL_Legacy_Jersey Preview Generator.blend`). The editor looks for that folder inside its own folder and beside it, and asks if it isn't there.
 - Copy from another uniform… replaces one of those files with the one from another of the team's uniforms, with every texture in it.
@@ -120,7 +120,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
 
 **Mask textures (PS3).** The Import DDS and Export DDS buttons on a goalie's Equipment tab work on the mask style and paint that are chosen.
-- The .dds has to be 512 × 512, DXT1 (BC1), with mipmaps, like the game's own.
+- The .dds has to be 512 × 512 with mipmaps. The game's own are DXT1 (BC1), and DXT3, DXT5 and uncompressed ones are converted to that when you import them.
 - Importing writes `rendering/goaliehelmet/goaliehelmet_[style]_[paint]_cm.rpsgl` in your mod folder. If your mod has that file, it's replaced, and the first one is kept beside it as a `.bak` file. If not, it's created. The original game is never changed.
 - For a paint that doesn't exist yet, choose Other number… in the Mask Paint list first.
 
