@@ -199,6 +199,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, answer["file"]["name"], answer["unsaved"]), (200, "New.db", []))
         self.assertEqual(Path(self.roster).read_bytes(), original)
 
+    def test_arena_data(self):
+        self.post("/api/open", {"path": self.roster})
+        page = self.json("GET", "/api/arena/7/data")[1]
+        self.assertEqual((page["values"]["goal"], page["files"]["goal"]["from"], page["ready"]), (5, None, False))
+        self.assertIn("goal", self.json("GET", "/api/schema")[1]["arena"]["fields"])
+        status, answer = self.post("/api/arena/7", {"changes": {"goal": 6, "name": "Rogers Place"}})
+        self.assertEqual((status, answer["values"]["goal"], answer["arena"]["name"], answer["unsaved"]),
+                         (200, 6, "Rogers Place", ["Roster.db"]))
+        self.assertEqual(self.post("/api/arena/7", {"changes": {"goal": 5000}})[0], 422)
+
     def test_import_and_export_an_arena_texture(self):
         self.assertEqual(self.json("GET", "/api/arena/7")[0], 422)  # no roster open
         self.post("/api/open", {"path": str(self.roster)})

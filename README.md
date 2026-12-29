@@ -46,7 +46,7 @@ Countless other modders who surely contributed in some way, I just didn’t dire
 
 ## New editor (in progress)
 
-An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and teams can be edited, and players can change teams. Arenas can have their textures replaced.
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players and teams can be edited, and players can change teams. Arenas can be edited too, and have their textures replaced.
 
 - Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
@@ -70,6 +70,14 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Team data.** The Team Data tab of a team changes its names, arena, colors, league, rivals and the numbers the game uses for its art, audio, tunnel and spotlight.
 - The game's menus take the names of teams from the language file, by the art abbreviation. Those are in their own box there. Match to the team name fills them in from the name, city and abbreviation, after showing you what changes.
+
+**Copy the look of another team.** The button on the Team Data tab copies logos, jerseys, equipment colors, mask paints and arena art from another team. You tick what to copy, and the window says what each part replaces.
+- Files are copied to this team's own numbers in your mod folder, so changing them later leaves the other team as it is. The first time a file is replaced, the old one is kept as a `.bak`.
+- If other teams or arenas use the same art ID, this one first gets an unused number, and they stay as they are.
+- A jersey keeps its variant number, and replaces this team's jersey with that number unless you choose to keep them all. Numbers of other teams' jerseys, stored jerseys and any other files in your mod are never reused. If a copied jersey was the default Home or Away, it becomes this team's default too.
+- The tunnel, spotlight, center line, bounce map, power ring and puck only get the other team's number, so both use the same file.
+- The building brings its crowd, lights and helmet reflections with it. Ads on the boards are part of the building, so change them afterwards on the arena's Textures tab.
+- Files are written right away. The rest is part of the roster, so save to keep it.
 
 **Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
 - Import DDS… puts a `.dds` in your mod folder. If your mod has that file, only that texture in it is replaced, and the first time the old file is kept beside it as a `.bak`. If not, your mod gets a copy of the original game's file with the new texture in it. The original game's files are never changed.
@@ -114,8 +122,13 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Importing writes `rendering/goaliehelmet/goaliehelmet_[style]_[paint]_cm.rpsgl` in your mod folder. If your mod has that file, it's replaced, and the first one is kept beside it as a `.bak` file. If not, it's created. The original game is never changed.
 - For a paint that doesn't exist yet, choose Other number… in the Mask Paint list first.
 
+**Arena data.** The Arena Data tab of an arena changes every value in its row of the Arenas table except the ID, which teams find it by.
+- Beside a number that is for a file, it says which of your game folders has that file. Point at it for the file's name.
+- The goal horn, period horn and chant are the numbers in `audio/sfx`, such as `004_goal.abk`. Some numbers in the original game have no file there.
+- 999 is the plain power ring and bounce map. The Center Ice Logo is 0 for every arena in the original game.
+
 **Arena textures (PS3).** The Textures tab of an arena shows everything drawn on it, with Import and Export for each picture.
-- The building, scoreboard screens and ice from above go by the arena's Art ID, and the center line by its Center Line. The center logo and championship banner go by the home team's Art ID, and the tunnel and spotlight by the numbers on its Team Data tab. If other arenas or teams use the same file, the tab says so.
+- The building and scoreboard screens go by the arena's Art ID, ice from above by its Bounce Map, and the center line by its Center Line. The center logo and championship banner go by the home team's Art ID, and the tunnel and spotlight by the numbers on its Team Data tab. If other arenas or teams use the same file, the tab says so.
 - The .dds can have another size or format than the old one: DXT1, DXT3 or DXT5 (BC1, BC2 or BC3), with sides that are powers of two up to 4096, and all mipmaps.
 - Importing changes the file in your mod folder, and the first one is kept beside it as a `.bak` file. If your mod doesn't have the file, it gets a changed copy of the original game's. The original game is never changed.
 - `editor/rpsgl.py` reads and changes the files. A building has about 40 textures and its 3D model in one file. The labels come from the names of the model's materials.

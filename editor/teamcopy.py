@@ -43,7 +43,7 @@ ARENA_PARTS = {
 NUMBERS = {
     "tunnel": ("Tunnel to the ice", f.TEAMS, "StZX"),
     "spotlight": ("Spotlight", f.TEAMS, "TTmQ"),
-    "ice": ("Ice from above", f.ARENAS, "nyDr"),
+    "ice": ("Ice from above (bounce map)", f.ARENAS, "nyDr"),
     "line": ("Center line", f.ARENAS, "bEYE"),
     "ring": ("Power ring", f.ARENAS, "rgEi"),
     "puck": ("Puck", f.ARENAS, "ZGZN"),

@@ -15,8 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arenas, career_tool, fhm_import, gear, images, masks, models, teamart
-from .teamcopy import Copier
+from . import APP_NAME, arena_data, arenas, career_tool, fhm_import, gear, images, masks, models, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -24,6 +23,7 @@ from .fhm import PREPARED, Library, fold, nhl_only
 from .gamefiles import KINDS, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
+from .teamcopy import Copier
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
@@ -380,6 +380,16 @@ class Editor:
 
     # ── Arenas ─────────────────────────────────────────────────────────────
 
+    def arena(self, arena):
+        """Everything on an arena's Arena Data tab."""
+        values = self.open_roster().arena_data.data(arena)
+        return {"values": values, "files": arena_data.files(self.game, values), "ready": bool(self.game)}
+
+    def edit_arena(self, arena, changes):
+        roster = self.open_roster()
+        roster.arena_data.edit(arena, changes)
+        return {**self.arena(arena), "arena": next(a for a in roster.arenas if a["id"] == arena)}
+
     def arena_textures(self, arena):
         with self.lock:
             self.read_game()  # files may have been added since
@@ -712,6 +722,8 @@ def make_server(editor, port=0):
                         return editor.texts()
                 case ["arena", arena]:
                     return editor.arena_textures(int(arena))
+                case ["arena", arena, "data"]:
+                    return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
                 case ["jerseys"]:
@@ -776,6 +788,8 @@ def make_server(editor, port=0):
                         answer = editor.open_roster().set_member(int(team), int(number), body)
                     case ["team", team, *what]:
                         answer = editor.edit_team(int(team), what, body)
+                    case ["arena", arena]:
+                        answer = editor.edit_arena(int(arena), body["changes"])
                     case ["loc"]:
                         answer = editor.edit_texts(body["changes"])
                     case ["transactions"]:
