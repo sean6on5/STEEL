@@ -9,6 +9,7 @@ from tkinter import filedialog
 
 BLEND = [("Blender scenes", "*.blend"), ("All files", "*.*")]
 PROGRAM = [("Blender", "blender.exe blender"), ("All files", "*.*")]
+LOGO = [("PNG and DDS pictures", "*.png *.PNG *.dds *.DDS"), ("All files", "*.*")]
 DDS = [("DDS pictures", "*.dds *.DDS"), ("All files", "*.*")]
 
 
@@ -26,6 +27,8 @@ def main():
         path = filedialog.askopenfilename(title="Choose nhlng.db", **options)
     elif mode == "open-dds":
         path = filedialog.askopenfilename(title=name, **{**options, "filetypes": DDS})
+    elif mode == "open-logo":
+        path = filedialog.askopenfilename(title=name, **{**options, "filetypes": LOGO})
     elif mode in ("open-blender", "open-scene"):
         path = filedialog.askopenfilename(title=name, **{**options, "filetypes": PROGRAM if mode == "open-blender" else BLEND})
     elif mode == "save-dds":

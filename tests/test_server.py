@@ -6,14 +6,17 @@ import threading
 import unittest
 from pathlib import Path
 
+from editor import images, menuart
 from editor.gamefiles import CARDS
 from editor.server import Editor, make_server
 from editor.settings import Settings
 from tests.make_roster import write_career_file, write_roster
 from tests.test_gamefiles import card, language
+from tests.test_logos import square
 from tests.test_masks import PATH, dds
 from tests.test_namemaps import drawn
 from tests.test_namemaps import file as name_map
+from tests.test_teamart import menu
 
 
 class ServerTest(unittest.TestCase):
@@ -288,6 +291,36 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/art/import/logowide/7", {})[0], 422)  # nothing to start from
         self.assertEqual(self.post("/api/art/import/logomain/7_1_0", {})[0], 404)
         self.assertEqual(self.json("GET", "/api/art/nothing/7")[0], 404)
+
+    def test_makes_all_logos_from_one(self):
+        mod, art = self.folder / "mod", "fe/ion/artassets"
+        for path, side in ((f"{art}/teamlogos/t7.big", 256), (f"{art}/teamlogosdynasty/d3.big", 128)):
+            (mod / path).parent.mkdir(parents=True)
+            (mod / path).write_bytes(menu(side, (0, 0, 0, 0)))
+        self.post("/api/folder/mod", {"path": str(mod)})
+        blue = {"color": "#011fc9"}
+        self.assertEqual(self.post("/api/logos/7/color", blue)[0], 422)  # none chosen
+        self.assertEqual(self.request("GET", "/picture/made/logosmall")[0], 404)
+        self.assertEqual(self.post("/api/logos/7/choose", blue), (200, {"done": False}))
+        self.picked = str(self.folder / "mine.png")
+        Path(self.picked).write_bytes(images.png(images.rows(square())))
+        status, answer = self.post("/api/logos/7/choose", blue)
+        self.assertEqual((status, answer["name"], len(answer["logos"])), (200, "mine.png", 7))
+        self.assertEqual({logo["from"] for logo in answer["logos"]}, {"mod", None})
+        before = self.request("GET", "/picture/made/logosmall")
+        self.assertEqual(before[0], 200)
+        self.assertEqual(self.post("/api/logos/7/color", {"color": "#ff0000"})[0], 200)
+        self.assertNotEqual(self.request("GET", "/picture/made/logosmall")[1], before[1])
+        self.assertFalse((mod / art / "teamlogosdynasty/d7.big").exists())  # nothing is written until it's saved
+        for bad in ([], ["uniformsocks"]):
+            self.assertEqual(self.post("/api/logos/7/save", {"keys": bad})[0], 400)
+        self.assertEqual(self.post("/api/logos/8/save", {"keys": ["logomain"]})[0], 422)  # made for another
+        status, answer = self.post("/api/logos/7/save", {"keys": ["logomain", "logodynasty", "logowide"]})
+        self.assertEqual((status, answer["made"]), (200, [{"file": "t7.big", "replaced": True}, {"file": "d7.big", "replaced": False}]))
+        self.assertEqual(len(answer["problems"]), 1)  # there is no wide logo to start a new one from
+        self.assertTrue((mod / art / "teamlogos/t7.big.bak").is_file())
+        self.assertEqual(menuart.picture((mod / art / "teamlogos/t7.big").read_bytes()).pixels, square().pixels)
+        self.assertEqual(self.post("/api/logos/7/other", {})[0], 404)
 
     def test_game_folders(self):
         root = self.folder / "game" / "USRDIR"

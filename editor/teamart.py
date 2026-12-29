@@ -23,6 +23,7 @@ SLOTS = {
         "logocalendar": Slot("Calendar logo", f"{ART}/teamlogoscalendar/c{{0}}"),
         "logodynasty": Slot("Dynasty logo", f"{ART}/teamlogosdynasty/d{{0}}"),
         "logoreflection": Slot("Logo with reflection", f"{ART}/teamlogosreflection/r{{0}}"),
+        "logosocial": Slot("Social media logo", f"{ART}/twittericonsteam/t{{0}}"),
     },
     UNIFORM: {
         "uniformmenu": Slot("Menu picture", JERSEY.replace("{}_{}_{}", "{0}_{1}_{2}")),
