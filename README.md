@@ -63,10 +63,12 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Goalie gear in 3D.** The Equipment tab of a goalie shows the pads, blocker, trapper and stick in the goalie's own colors, and the mask in its paint. Drag to turn them.
 - It needs the game folders for the textures, and the models in `equipment models/goalie`: `goaliepad_0.rx2`, `goaliestick_0_2.rx2`, and `blocker_0_0.rx2`, `blocker_1_0.rx2`, `trapper_0_0.rx2` and `trapper_1_0.rx2` for the left (0) and right (1) hand.
-- Masks are `helmet_0_2.rx2` and cages `cage_0_0_2.rx2` in the same folder, where the first number is the mask style. A style without one there uses the model in the game folders, which is also where neck protectors come from. Style 8 has no model and is shown as no mask.
+- Masks are `helmet_0_2.rx2` and cages `cage_0_0_2.rx2` in the same folder, where the first number is the mask style. A style without one there uses the model in the game folders, which is also where neck protectors come from. Style 8 is no mask.
 - Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top. A stick has one `_tm` and three colors.
 - Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
 - The brand filter goes by the first word of each name in `fe/loc/nhl_eng_us.db`. Gear without a name only shows under All brands.
+
+**Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
 
 **Mask textures (PS3).** The Import DDS and Export DDS buttons on a goalie's Equipment tab work on the mask style and paint that are chosen.
 - The .dds has to be 512 × 512, DXT1 (BC1), with mipmaps, like the game's own.

@@ -293,6 +293,14 @@ class GameFiles:
                 "card": sorted(set().union(*(cards for _, cards in self._cards))),
                 "mask": [f"{style}_{paint}" for style, paint in sorted(masks)]}
 
+    def new_masks(self):
+        """The masks, as (style, paint), that the mod has and the original game doesn't. Empty if that isn't known."""
+        if not all(self.roots.get(kind) for kind in KINDS):
+            return set()
+        mod, original = (set().union(*(self._numbers(place, MASK, TEXTURES) for which, place in self.places if which == kind))
+                         for kind in KINDS)
+        return mod - original if original else set()
+
     def _file(self, path, endings, only=None):
         """(place, folder, name) of a file, from the first place that has it, or None. `only` looks in one game."""
         folder, _, name = path.rpartition("/")
@@ -335,7 +343,7 @@ class GameFiles:
         if not root:
             raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
         if style in SAME_PAINT:
-            raise FolderError(f"Mask style #{style} has no paint of its own.")
+            raise FolderError("Goalies with this style wear no mask, so it has no paint.")
         path = MASK.format(style, paint)
         folder, _, name = path.rpartition("/")
         # Mods without masks can still be told apart by the original game's.

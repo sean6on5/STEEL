@@ -206,7 +206,7 @@ EQUIPMENT = {
         "trapper": Choice(_G, "OTJR", "Trapper", "goalieTrapper"),
         "goalieStick": Choice(_G, "wXFx", "Stick", "goalieStick"),
         "tape": Choice(_G, "NISO", "Stick Tape", "sticktape"),
-        "maskStyle": Choice(_G, "gcpj", "Mask Style", "goalieMaskStyle"),
+        "maskStyle": Choice(_G, "gcpj", "Mask Style", f.MASK_STYLES),
         "mask": Choice(_G, "JOlt", "Mask Paint", "goalieMask"),
         "neck": Flag(_G, "gfrc", "Neck protector"),
         "tuck": Choice(_G, "Ypqj", "Jersey Tuck", "jerseytuck"),
@@ -218,7 +218,7 @@ EQUIPMENT = {
 }
 # Goalie lists built from what the roster's goalies wear, as nobody has named these numbers.
 WORN = {"goaliePads": "mIUA", "goalieBlocker": "Kmxz", "goalieTrapper": "OTJR", "goalieStick": "wXFx",
-        "goalieMaskStyle": "gcpj", "goalieMask": "JOlt"}
+        "goalieMask": "JOlt"}
 # The kind of picture that goes with each list. See gamefiles.py. Masks need two numbers, the style and the paint.
 WORN_PICTURES = {"goaliePads": "pads", "goalieBlocker": "blocker", "goalieTrapper": "trapper",
                  "goalieStick": "goaliestick", "glove": "gloves", "helmet": "helmet", "stick": "stick", "skate": "skate"}

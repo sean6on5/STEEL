@@ -6,6 +6,8 @@ from pathlib import Path
 
 from editor import images, masks
 from editor.gamefiles import FolderError, GameFiles
+from editor.roster import Roster
+from tests.make_roster import write_roster
 
 PATH = "rendering/goaliehelmet/goaliehelmet_{}_{}_cm.rpsgl"
 
@@ -95,6 +97,24 @@ class MaskTest(unittest.TestCase):
             self.game().write_mask(0, 7, dds())
         self.put(self.mod, 0, 6, b"")
         self.game().write_mask(0, 7, dds())
+
+    def test_paints_are_named(self):
+        roster = Roster(str(write_roster(self.mod / "Roster.db")))
+        def names(style):
+            return {o["value"]: o["label"] for o in roster.schema(self.game())["maskPaints"].get(style, [])}
+        # Without game files there is still what the teams and goalies wear.
+        self.assertEqual(names(0)[11], "Edmonton Oilers / Oulun Kärpät (#11)")
+        for style, paint in ((0, 9), (0, 11), (0, 137), (0, 50), (1, 0), (7, 260)):
+            self.put(self.original, style, paint, b"")
+        for paint in (11, 300):
+            self.put(self.mod, 0, paint, b"")
+        self.assertEqual(list(names(0).items()), [
+            (11, "Edmonton Oilers / Oulun Kärpät (#11)"), (137, "Edmonton Oilers backup (#137)"),
+            (300, "Added by your mod #300"), (9, "Create-a-player #9 (Dominik Hasek)"), (50, "Create-a-player #50")])
+        self.assertEqual(names(1), {0: "Create-a-player #0"})  # every team has it
+        self.assertEqual(names(7), {260: "Create-a-player #260"})
+        self.assertEqual(names(8)[11], names(0)[11])
+        self.assertEqual(roster.schema()["goalie"]["fields"]["maskStyle"]["options"][6], {"value": 6, "label": "Bird cage"})
 
 
 HEADERS = {

@@ -637,10 +637,7 @@ const PARTS = { pads: "Pads", blocker: "Blocker", trapper: "Trapper", stick: "St
 
 function goalieEquipment(page, items) {
   // Each mask style has its own paints.
-  const paints = (all) => {
-    const fits = all.filter((o) => (schema.pictures.mask || []).includes(`${valueOf(page, "maskStyle")}_${o.value}`));
-    return fits.length ? fits : [...all];
-  };
+  const paints = (all) => [...(schema.maskPaints[valueOf(page, "maskStyle")] || all)];
   const filtered = ["pads", "blocker", "trapper", "goalieStick"].filter((key) => items.includes(key));
   const { narrow, node: filters } = gearFilters(page, filtered);
   const options = (key) => key === "mask" ? { options: paints } : filtered.includes(key) ? { options: narrow } : {};

@@ -375,7 +375,7 @@ function goaliePreview(page) {
     stick: { title: "Stick", models: /^stick$/, number: () => valueOf(page, "goalieStick"), pieces: () => [
       { ...lying, model: "stick", skin: ["stick", valueOf(page, "goalieStick")], colors: colors("stick") },
       { ...lying, model: "blade", around: "stick", plain: () => TAPE[valueOf(page, "tape")] || TAPE[1], extra: true }] },
-  }, { note: (view) => style() === NO_MASK && ["all", "mask"].includes(view) ? "Mask style #8 has no model, so it is shown as no mask." : "" });
+  }, { note: (view) => style() === NO_MASK && ["all", "mask"].includes(view) ? "This goalie wears no mask." : "" });
   return shown && { node: shown.node, load: shown.load, tint(key, value) { trying[key] = value; shown.redraw(); } };
 }
 
