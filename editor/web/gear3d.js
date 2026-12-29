@@ -14,7 +14,7 @@ const gear3d = (() => {
   const FRAGMENT = `#version 300 es
     precision highp float;
     in vec3 normal; in vec2 spot; out vec4 result;
-    uniform sampler2D details, mask0, mask1, mask2; uniform vec3 colors[9], under;
+    uniform sampler2D details, mask0, mask1, mask2; uniform vec3 colors[9], under; uniform vec4 lens;
     vec3 dye(vec3 under, vec3 mask, vec3 a, vec3 b, vec3 c) {
       float all = mask.r + mask.g + mask.b;
       mask /= max(all, 1.0);
@@ -25,11 +25,15 @@ const gear3d = (() => {
       color = dye(color, texture(mask1, spot).rgb, colors[3], colors[4], colors[5]);
       color = dye(color, texture(mask2, spot).rgb, colors[6], colors[7], colors[8]);
       vec4 top = texture(details, spot);
+      float solid = lens.a > 0.0 ? max(top.a, lens.a) : 1.0;
+      if (lens.a > 0.0) color = lens.rgb;
       color = mix(color, top.rgb, top.a);
       vec3 n = normalize(gl_FrontFacing ? normal : -normal);
       float light = 0.62 + 0.13 * n.y + 0.36 * max(dot(n, normalize(vec3(0.35, 0.55, 0.9))), 0.0);
-      result = vec4(min(color * light, 1.0), 1.0);
+      float shine = lens.a > 0.0 ? 0.45 * pow(max(dot(n, normalize(vec3(0.18, 0.28, 0.95))), 0.0), 40.0) : 0.0;
+      result = vec4(min(color * light + shine, 1.0), min(solid + shine, 1.0));
     }`;
+  const BACKGROUND = [0.349, 0.38, 0.42]; // glass needs something behind it. The same as in style.css.
   const SAMPLERS = ["details", "mask0", "mask1", "mask2"];
   let gl, formats, uniforms, blank, clear;
   const shapes = new Map(); // by model name
@@ -49,7 +53,7 @@ const gear3d = (() => {
     gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false }) || null;
     const packed = gl?.getExtension("WEBGL_compressed_texture_s3tc");
     if (!packed) { gl = null; return false; }
-    formats = { DXT1: packed.COMPRESSED_RGB_S3TC_DXT1_EXT, DXT3: packed.COMPRESSED_RGBA_S3TC_DXT3_EXT, DXT5: packed.COMPRESSED_RGBA_S3TC_DXT5_EXT };
+    formats = { CLEAR: packed.COMPRESSED_RGBA_S3TC_DXT1_EXT, DXT1: packed.COMPRESSED_RGB_S3TC_DXT1_EXT, DXT3: packed.COMPRESSED_RGBA_S3TC_DXT3_EXT, DXT5: packed.COMPRESSED_RGBA_S3TC_DXT5_EXT };
     const program = gl.createProgram();
     for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
       const shader = gl.createShader(type);
@@ -60,9 +64,10 @@ const gear3d = (() => {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl = null; return false; }
     gl.useProgram(program);
-    uniforms = Object.fromEntries(["view", "turn", "pose", "from", "to", "colors", "under", ...SAMPLERS].map((name) => [name, gl.getUniformLocation(program, name)]));
+    uniforms = Object.fromEntries(["view", "turn", "pose", "from", "to", "colors", "under", "lens", ...SAMPLERS].map((name) => [name, gl.getUniformLocation(program, name)]));
     SAMPLERS.forEach((name, i) => gl.uniform1i(uniforms[name], i));
     gl.enable(gl.DEPTH_TEST);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     // Stand in for a mask or the details that something doesn't have.
     [blank, clear] = [255, 0].map((solid) => {
       const made = gl.createTexture();
@@ -130,7 +135,7 @@ const gear3d = (() => {
       for (let level = 0; level < copies; level++) {
         const [wide, high] = [Math.max(1, width >> level), Math.max(1, height >> level)];
         const size = Math.ceil(wide / 4) * Math.ceil(high / 4) * (kind === "DXT1" ? 8 : 16);
-        gl.compressedTexImage2D(gl.TEXTURE_2D, level, formats[kind], wide, high, 0, new Uint8Array(data, at, size));
+        gl.compressedTexImage2D(gl.TEXTURE_2D, level, formats[model === "visor" && kind === "DXT1" ? "CLEAR" : kind], wide, high, 0, new Uint8Array(data, at, size));
         at += size;
       }
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, copies - 1);
@@ -149,7 +154,8 @@ const gear3d = (() => {
   }
 
   /** parts: [{ shape, skin, colors, pose, at }], with nine [red, green, blue] from 0 to 1, or for something
-      without textures { shape, plain }, with one. `around` is the shape whose middle it turns around, if not its own. `pose` has
+      without textures { shape, plain }, with one. A visor's `lens` is its color and how solid it is.
+      `around` is the shape whose middle it turns around, if not its own. `pose` has
       the columns of its rotation, and `at` is where the middle of the part goes. */
   function draw(parts, { turn, tilt, zoom }) {
     if (!start()) return;
@@ -158,7 +164,7 @@ const gear3d = (() => {
     if (!width || !height) return;
     if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
     gl.viewport(0, 0, width, height);
-    gl.clearColor(0, 0, 0, 0);
+    gl.clearColor(...BACKGROUND, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!parts.length) return;
     const centers = parts.map(({ shape, around = shape }) => around.low.map((v, i) => (v + around.high[i]) / 2));
@@ -191,7 +197,13 @@ const gear3d = (() => {
     }
     gl.uniformMatrix4fv(uniforms.view, false, view);
     gl.uniformMatrix3fv(uniforms.turn, false, [0, 1, 2].flatMap((i) => rows.map((row) => row[i])));
-    parts.forEach((part, n) => {
+    // Glass goes last, over what is behind it.
+    const order = parts.map((_, n) => n).sort((a, b) => Boolean(parts[a].lens) - Boolean(parts[b].lens));
+    for (const n of order) {
+      const part = parts[n];
+      gl[part.lens ? "enable" : "disable"](gl.BLEND);
+      gl.depthMask(!part.lens);
+      gl.uniform4fv(uniforms.lens, part.lens || [0, 0, 0, 0]);
       SAMPLERS.forEach((_, i) => {
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.bindTexture(gl.TEXTURE_2D, part.skin ? part.skin[i] || blank : i ? blank : clear);
@@ -203,7 +215,8 @@ const gear3d = (() => {
       gl.uniform3fv(uniforms.under, part.plain || [0, 0, 0]);
       gl.bindVertexArray(part.shape.vertices);
       gl.drawElements(gl.TRIANGLES, part.shape.count, gl.UNSIGNED_SHORT, 0);
-    });
+    }
+    gl.depthMask(true); // clearing needs it
   }
 
   const self = { canvas, get, start, shape, skin, forget, draw, restored: null };
@@ -349,16 +362,15 @@ function goaliePreview(page) {
 
 /** What a skater's helmet, gloves, skates and stick look like. Gloves and helmets are in the team's own colors. */
 function skaterPreview(page, team) {
+  const NO_VISOR = 2;
   const NO_TEAM = ["#9a9da1", "#3a3c40", "#d6d8da"]; // stand in for the colors of a team that has none
-  let dyes = {}, asked = "", latest = "";
+  let dyes = {}, asked = "";
   const colors = (part) => () => dyes[part] || Array.from({ length: 9 }, (_, i) => NO_TEAM[i % 3]);
   const ready = async () => {
-    const [gloves, helmet] = [valueOf(page, "gloves") ?? 0, valueOf(page, "helmet") ?? 0];
-    const wanted = team ? `/api/team-gear/${team.id}/${gloves}/${helmet}` : "";
+    const wanted = team ? `/api/team-gear/${team.id}` : "";
     if (wanted === asked) return;
-    latest = wanted;
     const found = wanted ? await gear3d.get(wanted).then((response) => response?.json()).catch(() => null) : {};
-    if (latest === wanted) [dyes, asked] = [found || {}, found ? wanted : ""];
+    [dyes, asked] = [found || {}, found ? wanted : ""];
   };
   const note = (view) => {
     const dyed = ["gloves", "helmet"].filter((part) => valueOf(page, part) !== undefined && (view === "all" || view === part));
@@ -377,8 +389,15 @@ function skaterPreview(page, team) {
   const lying = { at: [0, -0.38, 0] };
   const flat = () => hand() ? [1, 0, 0, 0, 0, 1, 0, -1, 0] : [1, 0, 0, 0, 0, -1, 0, 1, 0];
   return gearPreview(page, "skater", {
-    helmet: { title: "Helmet", models: /^helmet_/, each: true, number: () => valueOf(page, "helmet"), pieces: () => [
-      { model: `helmet_${valueOf(page, "helmet")}`, skin: ["helmet", valueOf(page, "helmet")], colors: colors("helmet"), pose: larger(upright(-0.6)), at: [-0.6, 0, 0] }] },
+    helmet: { title: "Helmet", models: /^helmet_/, each: true, number: () => valueOf(page, "helmet"), pieces: () => {
+      // A strap is drawn in the helmet's own texture. The lens is clear in a visor's texture, whatever its tint.
+      const n = valueOf(page, "helmet");
+      const worn = { around: `helmet_${n}`, skin: ["helmet", n], colors: colors("helmet"), pose: larger(upright(-0.6)), at: [-0.6, 0, 0] };
+      const lens = valueOf(page, "tint") === 1 ? [0.06, 0.07, 0.09, 0.6] : [0.8, 0.87, 0.92, 0.16];
+      return [{ ...worn, model: `helmet_${n}` }, { ...worn, model: `chinstrap_${n}`, extra: true },
+        ...(valueOf(page, "visor") === NO_VISOR ? [] : [
+          { ...worn, model: `visor_${n}_${valueOf(page, "visor") ?? 0}`, skin: ["visor", valueOf(page, "tint") ?? 0], colors: undefined, lens, extra: true }])];
+    } },
     gloves: { title: "Gloves", models: /^gloves$/, number: () => valueOf(page, "gloves"), pieces: () => [glove(0, 0.16), glove(1, -0.16)] },
     skates: { title: "Skates", models: /^skates$/, number: () => valueOf(page, "skates"), pieces: () => [
       { ...skates, model: "skates", skin: ["skates", valueOf(page, "skates")] },

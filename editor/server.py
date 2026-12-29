@@ -453,9 +453,10 @@ def make_server(editor, port=0):
                 self._error(404, "No preview for this one.")
 
         def _model(self, name):
-            m = re.fullmatch(r"([a-z]+)(?:_([0-9]{1,5}))?", name)
-            found = models.packed(m[1], int(m[2] or 0)) if m else None
-            if m and not found and (part := editor.game.model(m[1], int(m[2] or 0))):
+            m = re.fullmatch(r"([a-z]+)((?:_[0-9]{1,5}){0,2})", name)
+            which = [int(n) for n in m[2].split("_")[1:]] if m else []
+            found = models.packed(m[1], *which) if m and len(which) < 2 else None
+            if m and not found and (part := editor.game.model(m[1], *which)):
                 found = models.pack(part)
             if found:
                 self._send(200, found[1], "application/octet-stream", headers=[("X-Corners", str(found[0]))])
@@ -484,8 +485,8 @@ def make_server(editor, port=0):
                     return editor.open_roster().schema(editor.game)
                 case ["player", number]:
                     return editor.open_roster().player(int(number))
-                case ["team-gear", team, gloves, helmet]:
-                    return editor.open_roster().team_gear(int(team), {"gloves": int(gloves), "helmet": int(helmet)})
+                case ["team-gear", team]:
+                    return editor.open_roster().team_gear(int(team))
                 case ["career", number]:
                     return editor.career_of(int(number))
                 case ["career-tool"]:

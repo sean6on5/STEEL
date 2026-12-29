@@ -67,8 +67,8 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
 
 **Skater gear in 3D.** The Equipment tab of a skater shows the helmet, gloves, skates and stick.
-- The models go in `equipment models/player`: `glove_0.rx2`, `playerskate_2.rx2`, `playerstick_0_2.rx2`, and one for each helmet, such as `helmet_6_2.rx2`. The right-handed stick, the stick tape, and the tongues and laces of the skates come from the game folders.
-- Gloves and helmets are in the team's default colors. Those are variant 0 in the Stock Team Equipment table, where gloves are equipment 5 and helmets 8. If a team has no variant 0, its lowest one is used. A row for that one glove or helmet wins over one for all of them.
+- The models go in `equipment models/player`: `glove_0.rx2`, `playerskate_2.rx2`, `playerstick_0_2.rx2`, and one for each helmet, such as `helmet_6_2.rx2`. The right-handed stick, the stick tape, the tongues and laces of the skates, the visors and the chin straps come from the game folders.
+- Gloves and helmets are in the team's default colors. Those are variant 0 in the Stock Team Equipment table, where gloves are equipment 5 and helmets 8. If a team has no variant 0, its lowest one is used. Rows for one brand are only used if a team has no others.
 
 **What it reads from this folder**
 - `csv`, `stick` and `skate`: the same lists and textures STEEL uses.

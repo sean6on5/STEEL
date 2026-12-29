@@ -189,6 +189,9 @@ class GameFilesTest(unittest.TestCase):
         self.put(self.original, "rendering/skate/skatetongue_3_2.rpsgl", b"tongue")
         self.assertEqual(self.game().model("tongue", 3), b"tongue")
         self.assertIsNone(self.game().model("tongue", 1))
+        self.assertIsNone(self.game().model("tongue"))
+        self.put(self.original, "rendering/helmet/visor_6_1_2.rpsgl", b"visor")
+        self.assertEqual(self.game().model("visor", 6, 1), b"visor")
         self.assertIsNone(self.game().model("pads"))
 
     def test_masks(self):

@@ -50,20 +50,24 @@ MODELED = {
 }
 HANDED = ("blocker", "trapper")
 ONE_MASK = {"stick": "goaliestick", "helmet": "helmet"}  # gear with three colors, and its name in DYED
-READY = {"playerstick": "stick", "skates": "skate"}  # gear that comes in its own colors, and its name in WORN
 MOST_MASKS = 3
-# Models of smaller parts. {} is the hand, or for a skate's tongue how it's worn.
+# Models of smaller parts. {} is the hand, for a skate's tongue how it's worn, and for a chin strap the helmet.
+# Visors have the helmet and then the style.
 PARTS = {
     "blade": "rendering/goaliestick/goaliesticktape_0_2",
     "playerstick": "rendering/playerstick/playerstick_{}_2",
     "playertape": "rendering/playerstick/playersticktape_{}_2",
     "tongue": "rendering/skate/skatetongue_{}_2",
     "laces": "rendering/skate/skatelace_2",
+    "chinstrap": "rendering/helmet/chinstrap_{}_2",
+    "visor": "rendering/helmet/visor_{}_{}_2",
 }
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",
     "skate": "rendering/skate/texlib_{}",
 }
+# Gear that comes in its own colors. A visor's number is its tint.
+READY = {"playerstick": WORN["stick"], "skates": WORN["skate"], "visor": "rendering/helmet/visor_{}_cm"}
 MASK = "rendering/goaliehelmet/goaliehelmet_{}_{}_cm"
 
 # The game's name for each league, by its number in fields.LEAGUES, under every key it uses, with what the original says.
@@ -335,15 +339,16 @@ class GameFiles:
     def _is_loose_mod(self, file):
         return isinstance(file[0], _Loose) and self._is_mod(file)
 
-    def model(self, kind, which=0):
+    def model(self, kind, *which):
         """The model of a part, such as the tape on a stick, as the game stores it, or None."""
-        file = self._file(PARTS[kind].format(which), TEXTURES) if kind in PARTS else None
+        fits = kind in PARTS and PARTS[kind].count("{}") == len(which)
+        file = self._file(PARTS[kind].format(*which), TEXTURES) if fits else None
         return self._bytes(file) if file else None
 
     def layers(self, kind, number, side=0):
         """The details and then the color masks of gear, for its 3D model, or None."""
         if kind in READY:
-            file = self._file(WORN[READY[kind]].format(number), TEXTURES)
+            file = self._file(READY[kind].format(number), TEXTURES)
             return self._pictures([[file]] if file else [])
         if kind in ONE_MASK:
             details, mask = (self._file(path.format(number), TEXTURES) for path in DYED[ONE_MASK[kind]])

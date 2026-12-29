@@ -55,11 +55,10 @@ class RosterTest(unittest.TestCase):
                          ["NHL", "Finland (Liiga)", "QMJHL", "Added league 22"])
 
     def test_team_gear(self):
-        gear = self.roster.team_gear(0, {"gloves": 45, "helmet": 6})
+        gear = self.roster.team_gear(0)
         self.assertEqual((len(gear["gloves"]), gear["gloves"][0], gear["gloves"][8]), (9, "#030405", "#000006"))
         self.assertEqual(gear["helmet"][0], "#090000")  # no variant 0
-        self.assertEqual(self.roster.team_gear(0, {"gloves": 12})["gloves"][0], "#020000")
-        self.assertEqual(self.roster.team_gear(1, {"gloves": 45, "helmet": 6}), {})
+        self.assertEqual(self.roster.team_gear(1), {})
 
     def test_goalie_gear_names(self):
         lists = self.roster._worn_lists({"pads": [22, 79, 80, 81]}, {"pads": {80: "VAUGHN", 81: "koho", 5: "Not in the game"}})

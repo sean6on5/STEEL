@@ -140,8 +140,8 @@ GOALIE_COLORS = {
     ],
 }
 
-# What each team's gear looks like, with a row for each kind (jJpM), variant (FccT) and era (VhbR). TKWL is the
-# number of the one item the row is for, or 0 for all of them.
+# What each team's gear looks like, with a row for each kind (jJpM), variant (FccT) and era (VhbR). TKWL is
+# the brand, which is 0 in the rows for every brand.
 TEAM_GEAR = "hHbv"
 TEAM_GEAR_KINDS = {"gloves": 5, "helmet": 8}
 # Red, green and blue fields for each of the nine zones. This table has blue first, too.

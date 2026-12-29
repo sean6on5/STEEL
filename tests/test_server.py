@@ -56,7 +56,7 @@ class ServerTest(unittest.TestCase):
 
     def test_team_gear(self):
         self.post("/api/open", {"path": self.roster})
-        status, answer = self.json("GET", "/api/team-gear/0/45/6")
+        status, answer = self.json("GET", "/api/team-gear/0")
         self.assertEqual((status, sorted(answer), answer["gloves"][0]), (200, ["gloves", "helmet"], "#030405"))
 
     def test_pick(self):
