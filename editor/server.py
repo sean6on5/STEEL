@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arenas, career_tool, fhm_import, gear, images, masks, models, preview, teamart
+from . import APP_NAME, arena_data, arenas, career_tool, fhm_import, gear, images, masks, models, preview, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -23,6 +23,7 @@ from .fhm import PREPARED, Library, fold, nhl_only
 from .gamefiles import KINDS, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
+from .teamcopy import Copier
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
@@ -32,6 +33,7 @@ STATIC = {
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/loc.js": ("loc.js", "text/javascript; charset=utf-8"),
+    "/teamcopy.js": ("teamcopy.js", "text/javascript; charset=utf-8"),
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
@@ -255,12 +257,14 @@ class Editor:
 
     def edit_team(self, team, what, body):
         roster = self.open_roster()
-        teams = roster.team_data
+        teams, more = roster.team_data, {}
         match what:
             case []:
                 teams.edit(team, body["changes"])
             case ["loc"]:
                 self.edit_texts(body["changes"])
+            case ["look"]:
+                more = {"copied": self.copy_look(team, body["from"], bool(body.get("keep")), body["items"])}
             case ["jersey"]:
                 teams.add_jersey(team, body["cut"], body["art"], body["variant"])
             case ["jersey", row]:
@@ -278,7 +282,7 @@ class Editor:
             case _:
                 raise LookupError
         return {**self.team(team), "team": next(t for t in roster.teams if t["id"] == team),
-                "leagues": roster.named_leagues(self.league_names)}
+                "leagues": roster.named_leagues(self.league_names), **more}
 
     def texture(self, kind, number):
         return (self.game.texture(kind, int(number)) if number.isdecimal() else None) or gear.texture(kind, number)
@@ -406,6 +410,19 @@ class Editor:
                 self.read_game()
         return {"made": files, "problems": {"_".join(map(str, numbers)): text for numbers, text in problems.items()}}
 
+    def team_look(self, team, source, keep):
+        """What there is to copy from another team."""
+        with self.lock:
+            self.read_game()  # files may have been added since
+            return {"groups": Copier(self.open_roster(), self.game, source, team, keep).plan()}
+
+    def copy_look(self, team, source, keep, items):
+        self.read_game()
+        try:
+            return Copier(self.open_roster(), self.game, source, team, keep).copy(items)
+        finally:
+            self.read_game()
+
     def art_picture(self, key, numbers):
         game = self.game
         stamp = teamart.stamp(game, key, numbers)
@@ -420,6 +437,16 @@ class Editor:
         return self.export_dds(masks.to_dds(found[0]), f"goaliehelmet_{style}_{paint}_cm.dds")
 
     # ── Arenas ─────────────────────────────────────────────────────────────
+
+    def arena(self, arena):
+        """Everything on an arena's Arena Data tab."""
+        values = self.open_roster().arena_data.data(arena)
+        return {"values": values, "files": arena_data.files(self.game, values), "ready": bool(self.game)}
+
+    def edit_arena(self, arena, changes):
+        roster = self.open_roster()
+        roster.arena_data.edit(arena, changes)
+        return {**self.arena(arena), "arena": next(a for a in roster.arenas if a["id"] == arena)}
 
     def arena_textures(self, arena):
         with self.lock:
@@ -746,11 +773,15 @@ def make_server(editor, port=0):
                     return editor.open_roster().transactions.state()
                 case ["team", team]:
                     return editor.team(int(team))
+                case ["team", team, "look", source]:
+                    return editor.team_look(int(team), int(source), query.get("keep") == "1")
                 case ["loc"]:
                     with editor.lock:
                         return editor.texts()
                 case ["arena", arena]:
                     return editor.arena_textures(int(arena))
+                case ["arena", arena, "data"]:
+                    return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
                 case ["previews", team]:
@@ -823,6 +854,8 @@ def make_server(editor, port=0):
                         answer = editor.open_roster().set_member(int(team), int(number), body)
                     case ["team", team, *what]:
                         answer = editor.edit_team(int(team), what, body)
+                    case ["arena", arena]:
+                        answer = editor.edit_arena(int(arena), body["changes"])
                     case ["loc"]:
                         answer = editor.edit_texts(body["changes"])
                     case ["transactions"]:

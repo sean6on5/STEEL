@@ -1,7 +1,64 @@
 "use strict";
-// The Textures tab of an arena. Loaded before app.js, which has the helpers used here.
+// The Arena Data and Textures tabs of an arena. Loaded before app.js, which has the helpers used here.
 
 let arenaRound = 0; // goes up when a file has changed, as the window keeps the pictures it has shown
+
+// ── Arena Data ─────────────────────────────────────────────────────────────
+
+function arenaData(a) {
+  const node = el("div", { class: "page arena-data" });
+  const page = { id: a.id, data: null, fields: schema.arena.fields, redraw: [], send: (changes) => inTurn(async () => {
+    try {
+      const answer = await api(`/api/arena/${a.id}`, { changes });
+      page.data = answer;
+      setUnsaved(answer.unsaved);
+      showProblem(null);
+      const renamed = a.name !== answer.arena.name || a.city !== answer.arena.city;
+      Object.assign(a, answer.arena);
+      if (renamed) {
+        a.key = fold(`${a.name} ${a.city}`);
+        views.arenas?.list.draw();
+        await newSchema(); // the list of arenas for teams has the names
+      }
+    } catch (error) {
+      showProblem(error);
+    }
+    page.redraw.forEach((draw) => draw()); // a refused change goes back to what it was
+  }) };
+
+  /** A number, and which game has the file it's for. */
+  const withFile = (key) => {
+    const input = control(page, key);
+    if (!input) return null;
+    const file = el("span", { class: "quiet" });
+    live(page, () => {
+      const found = page.data.ready && page.data.files[key];
+      file.textContent = !found ? "" : { mod: "In your mod", original: "In the original game" }[found.from] || "No file";
+      file.title = found ? found.name : "";
+    });
+    return el("div", { class: "unit" }, input, file);
+  };
+  const lines = (keys) => fieldsOf(page, keys.map((key) => [about(page, key)?.label, withFile(key)]));
+
+  function build() {
+    const teams = db.arenaTeams.get(a.id) || [];
+    return [
+      fieldsOf(page, ["name", "city", "capacity", "attendance", "type", ["Arena ID", fixed(String(a.id))],
+        ["Home Teams", el("div", {}, teams.length ? teams.map((t) => el("div", {}, linkTo("teams", t))) : "None")]]),
+      control(page, "stanchion"),
+      box("Art", lines(["art", "line", "logo", "bounce", "ring", "puck"])),
+      box("Sound", lines(["cityAudio", "arenaAudio", "chant", "goal", "period"])),
+    ].filter(Boolean);
+  }
+
+  queue.then(() => api(`/api/arena/${a.id}/data`)).then((data) => {
+    page.data = data;
+    node.replaceChildren(...build());
+  }).catch((error) => { if (node.isConnected) showProblem(error); });
+  return node;
+}
+
+// ── Textures ───────────────────────────────────────────────────────────────
 
 function arenaTextures(a) {
   const node = el("div", { class: "page" }, el("p", { class: "hint" }, "Reading the arena's files…"));
