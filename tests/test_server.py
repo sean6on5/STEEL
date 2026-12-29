@@ -60,6 +60,15 @@ class ServerTest(unittest.TestCase):
         status, answer = self.json("GET", "/api/team-gear/0")
         self.assertEqual((status, sorted(answer), answer["gloves"][0]), (200, ["gloves", "helmet"], "#030405"))
 
+    def test_transactions(self):
+        self.post("/api/open", {"path": self.roster})
+        status, answer = self.post("/api/transactions", {"moves": [{"player": 100, "from": 0, "to": None}]})
+        self.assertEqual((status, answer["freeAgents"], answer["unsaved"]), (200, [100, 200], ["Roster.db"]))
+        self.assertEqual(self.json("GET", "/api/transactions")[1]["log"], answer["log"])
+        self.assertEqual(self.post("/api/transactions/undo", {})[1]["freeAgents"], [200])
+        self.assertEqual(self.post("/api/transactions/undo", {})[0], 422)
+        self.assertEqual(self.post("/api/transactions", {"moves": [{}]})[0], 400)
+
     def test_pick(self):
         self.assertFalse(self.json("POST", "/api/pick", "{}")[1]["opened"])
         self.picked = self.roster

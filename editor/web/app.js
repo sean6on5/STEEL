@@ -102,7 +102,7 @@ const noTeam = (player) => player.freeAgent ? "Free agent" : "None";
 
 /** A sortable list. Only the rows in view are in the page, so thousands stay fast. */
 class List {
-  /** columns: { label, width, right, value(row) for sorting, text(row) if shown differently } */
+  /** columns: { label, width, right, value(row) for sorting, text(row) or node(row) if shown differently } */
   constructor(columns, { label, sort = 0, onSelect, onOpen }) {
     Object.assign(this, { columns, sort, onSelect, onOpen, descending: false, rows: [], selected: null });
     this.headers = columns.map((c, i) => el("th", { scope: "col", class: c.right ? "right" : null, style: { width: c.width || "auto" } },
@@ -155,6 +155,7 @@ class List {
         class: "row", "aria-selected": String(row.key === this.selected),
         onclick: () => this.select(row), ondblclick: () => this.onOpen?.(row),
       }, this.columns.map((c) => {
+        if (c.node) return el("td", {}, c.node(row));
         const text = String((c.text || c.value)(row) ?? "");
         return el("td", { class: c.right ? "right" : null, title: text }, text);
       }))),
@@ -239,6 +240,9 @@ const SECTIONS = {
   },
 };
 
+/** Sections without a list of their own. Each fills the element with its name. */
+const PAGES = { transactions: { label: "Transactions", draw: transactionsPage } };
+
 let current = "players";
 /** Per section: its list, filter values, open tab and selected row. Kept while you switch. */
 let views = {};
@@ -281,6 +285,7 @@ function applyFilters(name) {
 }
 
 function showStatus() {
+  if (PAGES[current]) return note("");
   const section = SECTIONS[current];
   const total = `${number(section.total())} ${section.one}s`;
   $("status").textContent = views[current].shown === section.total() ? total : `${number(views[current].shown)} of ${total}`;
@@ -303,7 +308,10 @@ function tabBar(node, names, selected, choose) {
 
 function showSection(name) {
   current = name;
-  tabBar($("sections"), Object.entries(SECTIONS).map(([key, s]) => [key, s.label]), name, showSection);
+  tabBar($("sections"), Object.entries({ ...SECTIONS, ...PAGES }).map(([key, s]) => [key, s.label]), name, showSection);
+  $("panes").hidden = name in PAGES;
+  for (const key in PAGES) $(key).hidden = key !== name;
+  if (PAGES[name]) { showStatus(); return PAGES[name].draw($(name)); }
   if (!views[name]) {
     views[name] = makeView(name);
     $("filters").replaceChildren(...views[name].controls);
@@ -319,6 +327,7 @@ function showSection(name) {
 }
 
 function showDetail() {
+  if (PAGES[current]) return PAGES[current].draw($(current));
   const view = views[current];
   const { tabs } = SECTIONS[current];
   if (!view.row) return $("detail").replaceChildren(el("div", { class: "page" }));
@@ -405,6 +414,7 @@ async function loadRoster() {
   setUnsaved(state.unsaved);
   $("save").hidden = $("save-as").hidden = $("career-tool").hidden = !db;
   views = {};
+  deal = null;
   $("file").textContent = state.file ? state.file.path : "";
   document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
   $("start").hidden = Boolean(db);
@@ -471,6 +481,7 @@ $("game-files").addEventListener("click", changeFolders);
 
 /** Gets the lists again, and shows one player, team or arena: the one on screen, or a player that was just added. */
 async function reloadLists(name = current, id = views[name]?.row?.item.id) {
+  if (PAGES[name]) { schema = await api("/api/schema"); await refreshLists(); return showSection(name); }
   const [index, lists] = await Promise.all([api("/api/index"), api("/api/schema")]);
   db = prepare(index);
   schema = lists;
@@ -563,7 +574,7 @@ document.addEventListener("keydown", (e) => {
     openRoster();
   } else if (e.key === "f" && db) {
     e.preventDefault();
-    $("filters").querySelector("input").select();
+    (PAGES[current] ? $(current) : $("filters")).querySelector("input[type=search]")?.select();
   }
 });
 

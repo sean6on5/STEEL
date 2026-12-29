@@ -12,7 +12,7 @@ BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{co
 AI = {code for _, items in f.SKATER_RATINGS + f.GOALIE_RATINGS for code, _ in items} | {"wBIz", "eWUF"}
 LAYOUT = {
     f.BIOS: ["wBIz", "dXSB", "HdeP", "QbMR", "vjla", "GRkp", "sVRt", "ypBQ", "sNZW", "qFnd", "JKLp",
-             "Kswi", "MFzJ", "Lelh", "pPaD", "YKzW", "kKhd", "ZbNy", "AEHM", "dCnv"],
+             "Kswi", "MFzJ", "Lelh", "pPaD", "YKzW", "kKhd", "ZbNy", "AEHM", "dCnv", "dbBW", "GowQ", "IhDG"],
     f.PLAYER_INDEX: ["vfEq", "ykFq"],
     f.SKATER_AI: sorted(AI) + player_form.TRAIT_SLOTS,
     f.GOALIE_AI: sorted(AI),

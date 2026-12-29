@@ -11,6 +11,7 @@
 <script src="/player.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/career_tool.js" defer></script>
+<script src="/transactions.js" defer></script>
 </head>
 <body>
 <header>
@@ -26,13 +27,14 @@
 <main id="start" hidden></main>
 <main id="editor" hidden>
   <div class="tabs" id="sections" role="tablist" aria-label="Sections"></div>
-  <div class="panes">
+  <div class="panes" id="panes">
     <section class="list-pane" aria-label="List">
       <div class="filters" id="filters"></div>
       <div class="list" id="list"></div>
     </section>
     <section class="detail-pane" id="detail" aria-label="Details"></section>
   </div>
+  <div class="deal" id="transactions" hidden></div>
 </main>
 <footer id="status" role="status"></footer>
 </body>

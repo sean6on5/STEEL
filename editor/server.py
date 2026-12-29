@@ -31,6 +31,7 @@ STATIC = {
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
+    "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 MAX_BODY = 1024 * 1024
@@ -519,6 +520,8 @@ def make_server(editor, port=0):
                     return editor.open_roster().schema(editor.game)
                 case ["player", number]:
                     return editor.open_roster().player(int(number))
+                case ["transactions"]:
+                    return editor.open_roster().transactions.state()
                 case ["team-gear", team]:
                     return editor.open_roster().team_gear(int(team))
                 case ["career", number]:
@@ -564,6 +567,12 @@ def make_server(editor, port=0):
                 match parts:
                     case ["player", number]:
                         answer = editor.open_roster().edit(int(number), body["changes"])
+                    case ["transactions"]:
+                        editor.open_roster().transactions.make(body["moves"])
+                        answer = editor.open_roster().transactions.state()
+                    case ["transactions", "undo"]:
+                        editor.open_roster().transactions.undo()
+                        answer = editor.open_roster().transactions.state()
                     case ["copy"]:
                         answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
                     case ["career", number]:
