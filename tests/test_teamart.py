@@ -73,6 +73,15 @@ class TeamArtTest(unittest.TestCase):
         self.assertEqual(texture.name, "logo_230_1_2_0")
         self.assertEqual(rpsgl.picture(data, texture.index).pixels, packed("DXT5", 16, 8, 5).pixels)
 
+    def test_names_with_an_old_size(self):
+        data = bytearray(rpsgl.single("sock_1_4_0_cm", packed("DXT1", 16, 8)))
+        table, = struct.unpack_from(">I", data, 0x30)
+        (at,) = [i for i, part in enumerate(rpsgl._parts(data)) if part.kind == rpsgl.NAMES]
+        size, = struct.unpack_from(">I", data, table + at * 24 + 8)
+        struct.pack_into(">I", data, table + at * 24 + 8, size - 6)
+        (texture,) = rpsgl.textures(rpsgl.renamed(bytes(data), lambda name: name.replace("1_4_0", "1_230_10")))
+        self.assertEqual(texture.name, "sock_1_230_10_cm")
+
     def test_wrong_pictures_change_nothing(self):
         for key, numbers, new, reason in (
                 ("uniformsocks", [1, 4, 0], packed("DXT1", 16, 16), "shape"), ("uniformsocks", [1, 4, 0], packed("DXT5", 16, 8), "BC1"),
