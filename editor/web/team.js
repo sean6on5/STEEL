@@ -177,6 +177,8 @@ function jerseyRow(page, t, j, i, count, stores, isStorage) {
 // ── Textures ───────────────────────────────────────────────────────────────
 
 const openArt = new Set(); // which boxes of textures are open, as "uniform/1_0_0"
+// The files a uniform is made of, by the first texture of each.
+const PIECES = { uniformmenu: "Menu picture", uniformjersey: "Jersey", uniformplaces: "Name map", uniformpants: "Pants", uniformsocks: "Socks", uniformhelmet: "Helmet logos" };
 const FORMATS = { BGRA: "32-bit" };
 
 /** The textures of a logo or uniform, with buttons to replace each with a .dds. They're only read once it's opened. */
@@ -186,9 +188,15 @@ function artBox(page, what, numbers, title) {
   const fill = async () => {
     try {
       const { slots } = await api(`/api/art/${id}`);
-      const tiles = (more) => el("div", { class: "art-tiles" }, slots.filter((s) => s.more === more).map((s) => artTile(page, id, numbers, s, fill)));
-      const more = slots.some((s) => s.more) && el("details", { open: openArt.has(`${id}/more`), ontoggle: (event) => remember(`${id}/more`, event.target.open) }, el("summary", {}, "More textures"), tiles(true));
-      inside.replaceChildren(tiles(false), more || "");
+      const tiles = (some) => el("div", { class: "art-tiles" }, some.map((s) => artTile(page, id, numbers, s, fill)));
+      if (what === "logo") return inside.replaceChildren(tiles(slots)); // each is a file of its own
+      inside.replaceChildren(...[...groupBy(slots, (s) => s.file).values()].map((some) => {
+        const title = PIECES[some[0].key];
+        return el("section", { class: "art-group", "aria-label": title }, el("div", { class: "row-buttons" },
+          el("strong", {}, title), el("span", { class: "quiet" }, some[0].file),
+          el("button", { type: "button", "aria-label": `Copy ${title.toLowerCase()} from another uniform`, "data-focus": `art:${id}:${some[0].key}:copy`,
+            onclick: () => copyPiece(page, numbers, some[0], title) }, "Copy from another uniform…")), tiles(some));
+      }));
     } catch (error) {
       showProblem(error);
     }
@@ -197,6 +205,40 @@ function artBox(page, what, numbers, title) {
   const node = el("details", { class: "art", open: openArt.has(id), ontoggle: () => { remember(id, node.open); if (node.open && !inside.firstChild) fill(); } },
     el("summary", { "data-focus": `art:${id}` }, title), inside);
   return node;
+}
+
+/** Replaces a piece of a uniform, with all its textures, with the one from another of the team's uniforms. */
+async function copyPiece(page, numbers, slot, title) {
+  const others = [...new Map(page.data.jerseys.map((j) => [jerseyKey(j), j]))].filter(([key]) => key !== numbers);
+  const from = await new Promise((resolve) => {
+    let chosen = null;
+    const choices = others.map(([key, j]) => {
+      const button = el("button", { type: "button", disabled: true, onclick: () => { chosen = key; node.close(); } });
+      const picture = el("img", { src: `/picture/${slot.key}/${key}?${pictureRound}`, alt: "", onload: () => { button.disabled = false; },
+        onerror: () => picture.replaceWith(el("span", { class: "blank" }, "Not in your game files")) });
+      button.append(el("span", { class: "art-picture" }, picture), el("span", {}, jerseyName(page, j)), el("span", { class: "quiet" }, key));
+      return button;
+    });
+    const node = el("dialog", { class: "wide", "aria-label": `Copy ${title.toLowerCase()}`, onclose: () => { node.remove(); resolve(chosen); } },
+      el("h2", {}, `Copy ${title.toLowerCase()} from another uniform`),
+      el("p", {}, others.length ? `Every texture in ${slot.file} is replaced in your mod folder.` : "This team has no other uniforms."),
+      el("div", { class: "results" }, el("div", { class: "heads art-choices" }, choices)),
+      el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => node.close() }, "Cancel")));
+    document.body.append(node);
+    node.showModal();
+  });
+  if (!from) return;
+  note("");
+  try {
+    const answer = await api(`/api/art/copy/${slot.key}/${numbers}`, { from });
+    showProblem(null);
+    schema = await api("/api/schema");
+    pictureRound++;
+    note(`${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder with a copy of ${from}.`);
+    if (teamSheet === page) page.build();
+  } catch (error) {
+    showProblem(error);
+  }
 }
 
 function artTile(page, id, numbers, slot, refill) {
