@@ -99,6 +99,9 @@ class EditTest(unittest.TestCase):
     def test_goalie_colors(self):
         self.roster.edit(300, {"color:pads:2": "#12abFF"})
         self.assertEqual(self.reopened().player(300)["values"]["color:pads:2"], "#12abff")
+        # The game keeps blue in the first of the three fields and red in the last.
+        wear = self.roster._gear[True][300]
+        self.assertEqual([wear.get_int(code) for code in ("jssK", "zGwt", "GHIO")], [0xFF, 0xAB, 0x12])
 
     def test_copying(self):
         self.assertEqual(self.roster.copy(100, [100, 200], ["stick", "traits"]), 1)
