@@ -90,6 +90,25 @@ class EditTest(unittest.TestCase):
         with self.assertRaises(EditError):
             self.roster.edit(100, {"jersey:2": 5})
 
+    def test_numbers_and_captains_of_a_team(self):
+        def on(team, roster=self.roster):
+            return {m["player"]: (m["jersey"], m["captaincy"]) for m in roster.memberships if m["team"] == team}
+        self.assertEqual(on(1), {300: (39, None), 100: (9, "A")})
+        self.roster.set_member(1, 300, {"captaincy": "C"})
+        self.assertEqual(on(1), {300: (39, "C"), 100: (9, "A")})
+        answer = self.roster.set_member(1, 100, {"captaincy": "C", "number": 10})
+        self.assertEqual(on(1), {300: (39, "A"), 100: (10, "C")})  # they trade letters
+        self.assertEqual(([m["player"] for m in answer["members"]], answer["player"]["jersey"]), ([300, 100], 99))
+        self.roster.set_member(1, 300, {"captaincy": None})
+        self.roster.set_member(1, 100, {"captaincy": "C"})  # already is
+        self.assertEqual(self.roster.set_member(0, 100, {"number": 7})["player"]["jersey"], 7)  # their own team
+        again = self.reopened()
+        self.assertEqual((on(0, again), on(1, again)), ({100: (7, "C")}, {300: (39, None), 100: (10, "C")}))
+        for team, pid, changes in ((0, 300, {"number": 1}), (0, 100, {"number": 100}), (0, 100, {"captaincy": "X"}),
+                                   (0, 100, {}), (0, 100, {"team": 1}), (0, 999, {"number": 1})):
+            with self.assertRaises(EditError):
+                self.roster.set_member(team, pid, changes)
+
     def test_junior_team_sets_its_league(self):
         self.roster.edit(100, {"junior": 175})
         self.assertEqual(self.roster.find(100).get("AEHM"), "11")

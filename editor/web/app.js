@@ -4,6 +4,7 @@ const token = document.querySelector('meta[name="editor-token"]').content;
 const APP_NAME = document.title;
 const $ = (id) => document.getElementById(id);
 const POSITIONS = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defenseman", G: "Goalie" };
+const FEW = 60;  // lists up to this long are always drawn whole
 const ROW = 24; // row height in pixels, the same as --row in style.css
 
 let state = { file: null, recent: [], unsaved: [] };
@@ -102,17 +103,17 @@ const noTeam = (player) => player.freeAgent ? "Free agent" : "None";
 
 /** A sortable list. Only the rows in view are in the page, so thousands stay fast. */
 class List {
-  /** columns: { label, width, right, value(row) for sorting, text(row) if shown differently } */
-  constructor(columns, { label, sort = 0, onSelect, onOpen }) {
-    Object.assign(this, { columns, sort, onSelect, onOpen, descending: false, rows: [], selected: null });
+  /** columns: { label, width, right, value(row) for sorting, text(row) if shown differently, cell(row) for a control } */
+  constructor(columns, { label, sort = 0, onSelect, onOpen, onDraw }) {
+    Object.assign(this, { columns, sort, onSelect, onOpen, onDraw, descending: false, rows: [], selected: null });
     this.headers = columns.map((c, i) => el("th", { scope: "col", class: c.right ? "right" : null, style: { width: c.width || "auto" } },
       el("button", { type: "button", tabindex: "-1", onclick: () => this.sortBy(i) }, c.label)));
     this.body = el("tbody");
-    this.scroller = el("div", { class: "scroll", tabindex: "0", onscroll: () => this.draw(), onkeydown: (e) => this.key(e) },
+    this.scroller = el("div", { class: "scroll", tabindex: "0", onscroll: () => this.moved(), onkeydown: (e) => this.key(e) },
       el("table", { role: "grid", "aria-label": label }, el("thead", {}, el("tr", {}, this.headers)), this.body));
     this.none = el("p", { class: "none", hidden: true }, "Nothing matches.");
     this.node = el("div", { class: "list" }, this.none, this.scroller);
-    new ResizeObserver(() => this.draw()).observe(this.scroller);
+    new ResizeObserver(() => this.moved()).observe(this.scroller);
   }
 
   setRows(rows) {
@@ -144,9 +145,16 @@ class List {
     this.draw();
   }
 
+  /** Draws the rows that came into view. A short list has them all, and keeps the control that is being used. */
+  moved() {
+    if (this.rows.length > FEW) this.draw();
+  }
+
   draw() {
-    const first = Math.max(0, Math.floor(this.scroller.scrollTop / ROW) - 10);
-    const last = Math.min(this.rows.length, first + Math.ceil(this.scroller.clientHeight / ROW) + 20);
+    this.onDraw?.();
+    const few = this.rows.length <= FEW;
+    const first = few ? 0 : Math.max(0, Math.floor(this.scroller.scrollTop / ROW) - 10);
+    const last = few ? this.rows.length : Math.min(this.rows.length, first + Math.ceil(this.scroller.clientHeight / ROW) + 20);
     const gap = (rows) => el("tr", { "aria-hidden": "true" },
       el("td", { colspan: this.columns.length, style: { height: `${rows * ROW}px`, padding: "0" } }));
     this.body.replaceChildren(
@@ -155,6 +163,7 @@ class List {
         class: "row", "aria-selected": String(row.key === this.selected),
         onclick: () => this.select(row), ondblclick: () => this.onOpen?.(row),
       }, this.columns.map((c) => {
+        if (c.cell) return el("td", { class: "cell", onclick: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation() }, c.cell(row));
         const text = String((c.text || c.value)(row) ?? "");
         return el("td", { class: c.right ? "right" : null, title: text }, text);
       }))),
@@ -181,6 +190,7 @@ class List {
   }
 
   key(event) {
+    if (event.target.matches("input, select")) return;
     const page = Math.max(1, Math.floor(this.scroller.clientHeight / ROW) - 2);
     const steps = { ArrowUp: -1, ArrowDown: 1, PageUp: -page, PageDown: page, Home: -Infinity, End: Infinity };
     const index = this.rows.findIndex((row) => row.key === this.selected);
@@ -224,7 +234,7 @@ const SECTIONS = {
     ],
     filters: () => [leagueFilter()],
     matches: (r, v) => !v.league || r.item.league === v.league,
-    tabs: { "Team Data": teamData, Roster: teamRoster },
+    tabs: { "Team Data": teamData, Roster: teamRoster, Lines: teamLines },
   },
   arenas: {
     label: "Arenas", one: "arena", rows: () => db.arenaRows, total: () => db.arenas.length, sort: 2,
@@ -363,22 +373,79 @@ function teamData(t) {
 }
 
 function teamRoster(t) {
+  const rows = (db.roster.get(t.id) || []).filter((m) => db.player.has(m.player))
+    .map((m) => ({ member: m, key: String(m.player), item: db.player.get(m.player) }));
+  const name = (r) => `${r.item.first} ${r.item.last}`.trim();
+  const showing = new Map(); // what puts the current value in each control
+  const summary = el("p", { class: "summary" });
+
+  const send = (r, control, changes) => inTurn(async () => {
+    let failed = false;
+    try {
+      const answer = await api(`/api/team/${t.id}/player/${r.item.id}`, changes);
+      const now = new Map(answer.members.map((m) => [m.player, m]));
+      for (const row of rows) Object.assign(row.member, now.get(row.item.id));
+      Object.assign(r.item, answer.player);
+      for (const row of db.playerRows) if (row.item === r.item && (row.team || t) === t) row.jersey = r.member.jersey;
+      if (sheet?.id === r.item.id) sheet = null; // the player tabs have the old number
+      setUnsaved(answer.unsaved);
+      showProblem(null);
+    } catch (error) {
+      failed = true;
+      showProblem(error);
+    }
+    // Leave alone what is being typed in another box.
+    for (const [node, show] of showing) if (failed || node === control || node !== document.activeElement) show();
+    summarize();
+  });
+
+  function numberOf(r) {
+    const input = el("input", { type: "number", min: 0, max: 99, step: 1, "aria-label": `Number of ${name(r)}`,
+      onchange: () => {
+        if (Number.isInteger(input.valueAsNumber)) send(r, input, { number: input.valueAsNumber });
+        else input.value = r.member.jersey;
+      } });
+    const show = () => { input.value = r.member.jersey; };
+    showing.set(input, show);
+    show();
+    return input;
+  }
+
+  function captaincyOf(r) {
+    const select = el("select", { "aria-label": `Captaincy of ${name(r)}`,
+      onchange: () => send(r, select, { captaincy: select.value || null }) },
+    [["", ""], ["C", "C"], ["A", "A"]].map(([value, label]) => el("option", { value }, label)));
+    const show = () => { select.value = r.member.captaincy || ""; };
+    showing.set(select, show);
+    show();
+    return select;
+  }
+
+  function summarize() {
+    const count = (letter) => rows.filter((r) => r.member.captaincy === letter).length;
+    const [captains, alternates] = [count("C"), count("A")];
+    const shared = [...groupBy(rows, (r) => r.member.jersey)].filter(([, who]) => who.length > 1)
+      .map(([n, who]) => `#${n} is shared by ${new Intl.ListFormat("en").format(who.map(name))}.`);
+    summary.className = `summary${shared.length || !captains ? " warn" : " quiet"}`;
+    summary.textContent = [`${captains || "No"} captain, ${alternates || "no"} ${alternates === 1 ? "alternate" : "alternates"}.`, ...shared].join(" ");
+  }
+
   const list = new List([
-    { label: "#", width: "48px", right: true, value: (r) => r.jersey },
+    { label: "#", width: "64px", value: (r) => r.member.jersey, cell: numberOf },
     { label: "First Name", value: (r) => r.item.first },
     { label: "Last Name", value: (r) => r.item.last },
     { label: "Pos", width: "52px", value: (r) => Object.keys(POSITIONS).indexOf(r.item.pos), text: (r) => r.item.pos },
-    { label: "C/A", width: "52px", value: (r) => r.captaincy },
+    { label: "C/A", width: "64px", value: (r) => ({ C: 0, A: 1 })[r.member.captaincy], cell: captaincyOf },
     { label: "Est. Ovr", width: "80px", right: true, value: (r) => r.item.overall },
   ], {
     label: `${t.name} roster`, sort: 3,
     onOpen: (r) => goTo("players", r.item),
+    onDraw: () => showing.clear(),
   });
-  const rows = (db.roster.get(t.id) || []).filter((m) => db.player.has(m.player))
-    .map((m) => ({ ...m, key: String(m.player), item: db.player.get(m.player) }));
   list.none.textContent = "Nobody is on this team.";
   list.setRows(rows);
-  return el("div", { class: "page table" }, list.node);
+  if (rows.length) summarize();
+  return el("div", { class: "page table" }, rows.length ? summary : null, list.node);
 }
 
 function arenaData(a) {
