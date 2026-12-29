@@ -57,7 +57,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
-- Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Gear the game doesn't list in its menus keeps its number.
+- Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number.
 - Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
 - New files are noticed when you open a roster or reload the window.
 
@@ -66,7 +66,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Masks are `helmet_0_2.rx2` and cages `cage_0_0_2.rx2` in the same folder, where the first number is the mask style. A style without one there uses the model in the game folders, which is also where neck protectors come from. Style 8 is no mask.
 - Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top. A stick has one `_tm` and three colors.
 - Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
-- The brand filter goes by the first word of each name in `fe/loc/nhl_eng_us.db`. Gear without a name only shows under All brands.
+- The brand filter goes by the Brand column in `csv`, or the first word of a name from `fe/loc/nhl_eng_us.db`. Gear without a brand only shows under All brands.
 
 **Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
 
