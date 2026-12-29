@@ -232,7 +232,7 @@ const gear3d = (() => {
 
 const FRONT = { turn: -0.35, tilt: 0.2, zoom: 1 };
 const angle = { ...FRONT };
-const gearView = { goalie: "all", skater: "all" }; // kept from player to player
+const gearView = { goalie: "all", skater: "all", team: "all" }; // kept from player to player
 // Only goalies from before masks have this style, such as Terry Sawchuk, and the game has no model for it.
 const NO_MASK = 8;
 const UNTURNED = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -320,7 +320,7 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
     el("button", { type: "button", "data-view": key, onclick: () => { gearView[who] = key; press(); load(); } }, title));
   const press = () => views.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === gearView[who])));
   const node = el("div", { class: "preview3d" },
-    el("div", { class: "row-buttons" }, el("div", { class: "switch" }, views),
+    el("div", { class: "row-buttons" }, kinds.length > 1 && el("div", { class: "switch" }, views),
       el("button", { type: "button", onclick: () => zoomBy(1.25), "aria-label": "Zoom in" }, "+"),
       el("button", { type: "button", onclick: () => zoomBy(1 / 1.25), "aria-label": "Zoom out" }, "\u2212"),
       el("button", { type: "button", onclick: () => { Object.assign(angle, FRONT); redraw(); } }, "Reset view"),

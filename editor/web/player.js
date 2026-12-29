@@ -15,6 +15,7 @@ function inTurn(work) {
 }
 
 function sendEdit(page, changes) {
+  if (page.send) return page.send(changes); // a page of something else, such as a team
   return inTurn(async () => {
     try {
       took(page, await api(`/api/player/${page.id}`, { changes }));
@@ -58,7 +59,7 @@ function playerPage(p, build) {
   return node;
 }
 
-const about = (page, key) => schema[page.data.goalie ? "goalie" : "skater"].fields[key];
+const about = (page, key) => (page.fields || schema[page.data.goalie ? "goalie" : "skater"].fields)[key];
 const valueOf = (page, key) => page.data.values[key];
 const listOf = (field) => field.options || schema.lists[field.list] || [];
 
@@ -661,11 +662,13 @@ function goalieEquipment(page, items) {
 }
 
 /** The zone that gets the next team or image color. */
-function chosenZone(page, parts) {
+function chosenZone(page, parts, first) {
   const buttons = new Map();
   let key = parts.length ? `color:${parts[0][0]}:0` : null;
+  if (parts.some(([part]) => first?.startsWith(`color:${part}:`))) key = first;
   return {
     buttons,
+    get key() { return key; },
     get name() { return buttons.get(key)?.title || ""; },
     pick(next) {
       key = next;
@@ -677,16 +680,16 @@ function chosenZone(page, parts) {
   };
 }
 
-function zone(page, part, i, chosen, tint) {
+function zone(page, part, i, chosen, tint, title) {
   const key = `color:${part}:${i}`;
   if (valueOf(page, key) === undefined) return null;
-  const name = `${PARTS[part]} zone ${i + 1}`;
+  const name = title || `${PARTS[part]} zone ${i + 1}`;
   const input = el("input", { type: "color", "aria-label": name,
     oninput: () => tint?.(key, input.value),
     onchange: () => sendEdit(page, { [key]: input.value }) });
   live(page, () => { input.value = valueOf(page, key); });
-  const button = el("button", { type: "button", title: name, "aria-pressed": String(part === "pads" && i === 0),
-    onclick: () => chosen.pick(key) }, `Zone ${i + 1}`);
+  const button = el("button", { type: "button", title: name, "aria-pressed": String(key === chosen.key),
+    onclick: () => chosen.pick(key) }, title || `Zone ${i + 1}`);
   chosen.buttons.set(key, button);
   return el("div", { class: "zone" }, input, button);
 }
@@ -800,6 +803,7 @@ function imageColors(page, chosen) {
     if (node.isConnected && file) open(file);
   };
   show();
+  node.open = open;
   return node;
 }
 

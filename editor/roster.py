@@ -11,6 +11,7 @@ from .dbfile import DbFile
 from .gamefiles import GEAR_KEYS
 from .overall import estimate
 from .player_form import EditError
+from .teams import Teams
 from .transactions import Transactions
 
 MOST_OWNERS = 3  # a mask paint that more teams have belongs to none of them
@@ -106,6 +107,7 @@ class Roster:
         self.memberships = self._read_memberships()
         self.players, self.empty_slots = self._read_players()
         self.transactions = Transactions(self)
+        self.team_data = Teams(self)
 
     def _records(self, table):
         return self.db.get_table(table).records
@@ -267,11 +269,11 @@ class Roster:
         bio = self.find(pid)
         return f"{bio.get('HdeP')} {bio.get('QbMR')}".strip()
 
-    def schema(self, game=None):
-        """Everything the page needs to draw the player tabs. `game` has the pictures from the person's own game."""
+    def schema(self, game=None, league_names=None):
+        """Everything the page needs to draw the player and team tabs. `game` has the pictures from the person's own game."""
         pictures = gear.pictures()
         for kind, numbers in {**(game.available() if game else {})}.items():
-            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind not in ("mask", *GEAR_KEYS) else numbers
+            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind not in ("mask", "jersey", *GEAR_KEYS) else numbers
         groups = {False: f.SKATER_RATINGS, True: f.GOALIE_RATINGS}
         return {
             **{("goalie" if goalie else "skater"): {
@@ -294,6 +296,7 @@ class Roster:
             "heads": self._real_heads(pictures),
             "slots": {("goalie" if goalie else "skater"): len(self._slots(goalie)) for goalie in (False, True)},
             "lines": lines.layout(self._line_codes()),
+            "team": self.team_data.schema(league_names),
         }
 
     def _team_lists(self):
@@ -568,6 +571,10 @@ class Roster:
         self._free_agents = {lookup.get(r.get_int("XSWT")) for r in self._records(f.FREE_AGENTS)}
         self.players = [self._player(p["id"]) if p["id"] in pids else p for p in self.players]
         self.memberships = self._read_memberships()
+
+    def renewed_teams(self):
+        """Brings the lists up to date after a team was edited."""
+        self.leagues, self.teams = self._read_teams()
 
     # ── Numbers and captains ───────────────────────────────────────────────
 

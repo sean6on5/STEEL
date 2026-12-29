@@ -73,6 +73,7 @@ function groupBy(items, key) {
 // ── Roster data ────────────────────────────────────────────────────────────
 
 function prepare(raw) {
+  teamSheet = null; // the team tabs may have old values
   const byId = (items) => new Map(items.map((item) => [item.id, item]));
   const data = {
     ...raw,
@@ -235,7 +236,7 @@ const SECTIONS = {
     ],
     filters: () => [leagueFilter()],
     matches: (r, v) => !v.league || r.item.league === v.league,
-    tabs: { "Team Data": teamData, Roster: teamRoster, Lines: teamLines },
+    tabs: { "Team Data": teamData, Jerseys: teamJerseys, Equipment: teamEquipment, Roster: teamRoster, Lines: teamLines },
   },
   arenas: {
     label: "Arenas", one: "arena", rows: () => db.arenaRows, total: () => db.arenas.length, sort: 2,
@@ -365,21 +366,6 @@ const form = (pairs) => el("dl", { class: "form" }, pairs.map(([label, value]) =
   [el("dt", {}, label), el("dd", {}, value === null || value === undefined ? "" : value)]));
 const page = (...children) => el("div", { class: "page" }, children);
 const linkTo = (section, item) => el("button", { type: "button", class: "link", onclick: () => goTo(section, item) }, item.name);
-const swatch = (color) => [el("span", { class: "swatch", style: { backgroundColor: color } }), color];
-
-function teamData(t) {
-  const arena = db.arena.get(t.arena);
-  return page(form([
-    ["Team Name", t.name],
-    ["League", db.league.get(t.league).name],
-    ["City", t.city],
-    ["Arena", arena ? linkTo("arenas", arena) : "None"],
-    ["Abbreviation", t.abbr],
-    ["Color 1", swatch(t.colors[0])],
-    ["Team ID", String(t.id)],
-    ["Color 2", swatch(t.colors[1])],
-  ]));
-}
 
 function teamRoster(t) {
   const rows = (db.roster.get(t.id) || []).filter((m) => db.player.has(m.player))

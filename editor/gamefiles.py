@@ -31,7 +31,12 @@ MENU = {
     "goaliestick": f"{ART}/createplayer/goaliestick/goaliestick{{}}",
     "gloves": f"{ART}/createplayer/gloves/gloves{{}}",
     "helmet": f"{ART}/createplayer/helmet/helmet{{}}",
+    "logo": f"{ART}/teamlogos/t{{}}",
 }
+JERSEY = f"{ART}/jerseys/jersey_{{}}_{{}}_{{}}"  # the cut, the art number and the variant
+# The game's own names, by the art abbreviation of a team, and by the numbers of a jersey.
+TEAM_KEYS = {"name": "NHLTeamName_{}", "city": "NHLCityName_{}", "abbr": "NHLTeamName_Abbr3_{}"}
+JERSEY_KEY = "Vintage_{}_{}_{}"
 DYED = {
     "pads": ("rendering/goaliepad/goaliepad_{}_0_dm", "rendering/goaliepad/goaliepad_{}_{}_tm"),
     "blocker": ("rendering/blocker/blocker_0_{}_0_dm", "rendering/blocker/blocker_0_{}_{}_tm"),
@@ -247,6 +252,7 @@ class GameFiles:
                 self.problems[kind] = str(ex)
             if self.roots.get(kind):
                 self.places += [(kind, place) for place in _places(self.roots[kind])]
+        self._asked, self._named = set(), {}  # names from the language files
         self._cards = [(place, self._card_files(place)) for _, place in self.places]
         self._draw = lru_cache(maxsize=600)(self._draw)
         self._remade = lru_cache(maxsize=None)(self._remade)
@@ -277,7 +283,7 @@ class GameFiles:
         with its textures, as the original's menus also have pictures of gear that isn't in the game."""
         found = {kind: set() for kind in (*MENU, *WORN)}
         dyed = {kind: [(set(), pattern) for pattern in patterns] for kind, patterns in DYED.items()}
-        masks = set()
+        masks, jerseys = set(), set()
         for _, place in self.places:
             for kind, pattern in MENU.items():
                 found[kind] |= {n for n, in self._numbers(place, pattern, (".big",))}
@@ -287,13 +293,15 @@ class GameFiles:
                 for part, pattern in parts:
                     part |= {n for n, *zone in self._numbers(place, pattern, TEXTURES) if not any(zone)}
             masks |= self._numbers(place, MASK, TEXTURES)
+            jerseys |= self._numbers(place, JERSEY, (".big",))
         for kind, parts in dyed.items():
             textured = set.intersection(*(part for part, _ in parts))
             found[kind] = textured if kind in GEAR_KEYS else found[kind] | textured
         masks |= {(style, paint) for style, other in SAME_PAINT.items() for used, paint in masks if used == other}
         return {**{kind: sorted(numbers) for kind, numbers in found.items() if numbers},
                 "card": sorted(set().union(*(cards for _, cards in self._cards))),
-                "mask": [f"{style}_{paint}" for style, paint in sorted(masks)]}
+                "mask": [f"{style}_{paint}" for style, paint in sorted(masks)],
+                "jersey": ["_".join(map(str, numbers)) for numbers in sorted(jerseys)]}
 
     def new_masks(self):
         """The masks, as (style, paint), that the mod has and the original game doesn't. Empty if that isn't known."""
@@ -322,6 +330,9 @@ class GameFiles:
         if kind == "mask":
             file = self._mask_paint(*number)
             return ("worn", [file]) if file else None
+        if kind == "jersey":
+            file = self._file(JERSEY.format(*number), (".big",))
+            return ("menu", [file]) if file else None
         menu = kind in MENU and self._file(MENU[kind].format(number), (".big",))
         worn = kind in WORN and self._file(WORN[kind].format(number), TEXTURES)
         if worn:
@@ -502,6 +513,26 @@ class GameFiles:
                     names[group] = renamed[0]
             break
         return names
+
+    def _names(self, keys):
+        """{key in lowercase: text} from the first language file that has each. It's read again when the folders are."""
+        if missing := set(keys) - self._asked:
+            self._asked |= missing
+            for texts in self._texts(missing):
+                self._named = {**{key.lower(): text for key, text in texts.items()}, **self._named}
+        return self._named
+
+    def team_names(self, art):
+        """What the game's menus call the team with an art abbreviation: {"name", "city", "abbr"}, as far as known."""
+        keys = {what: key.format(art) for what, key in TEAM_KEYS.items()} if art else {}
+        found = self._names(keys.values())
+        return {what: found[key.lower()] for what, key in keys.items() if key.lower() in found}
+
+    def jersey_names(self, jerseys):
+        """{"cut_art_variant": name} for jerseys that have a name of their own."""
+        keys = {jersey: JERSEY_KEY.format(*jersey.split("_")) for jersey in jerseys}
+        found = self._names(keys.values())
+        return {jersey: found[key.lower()] for jersey, key in keys.items() if key.lower() in found}
 
     def gear_names(self):
         """{kind of goalie gear: {number: name}}. The names of some gear are only in the title update's file."""

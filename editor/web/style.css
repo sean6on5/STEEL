@@ -44,9 +44,9 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding
 #start li span { margin-left: 8px; color: var(--quiet); }
 #editor { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px; }
 
-.tabs { display: flex; flex: none; }
+.tabs { display: flex; flex: none; flex-wrap: wrap; }
 .tabs button {
-  height: 30px; border-radius: 0; border-color: transparent; background: none; margin-bottom: -1px;
+  height: 30px; border-radius: 0; border-color: transparent; background: none; margin-bottom: -1px; white-space: nowrap;
 }
 .tabs button:hover { background: var(--faint); }
 .tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--edge) var(--edge) var(--panel); }
@@ -278,3 +278,45 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .deal-log h3 { margin: 0; }
 .deal-log ul { max-height: 108px; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
 .deal-log li { padding: 2px 0; }
+
+.team-logo { float: right; margin-left: 16px; }
+.team-logo img { display: block; height: 96px; }
+.team-data > * + * { margin-top: 16px; }
+.team-data > .form, .team-data > fieldset { clear: none; }
+.team-color { width: 56px; height: 28px; padding: 2px; border: 1px solid var(--edge); background: none; }
+.unit > select { flex: 1 1 120px; }
+
+.jerseys > * + * { margin-top: 8px; }
+.jersey { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px; border: 1px solid var(--edge); }
+.jersey-picture { display: grid; place-items: center; min-height: 120px; background: var(--window); }
+.jersey-picture img { display: block; max-width: 96px; max-height: 132px; }
+.jersey .blank { color: var(--quiet); font-size: 12px; }
+.jersey-body { display: grid; gap: 8px; align-content: start; }
+.jersey-body p { margin: 0; }
+.jersey-actions { margin-left: auto; }
+.jersey-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.jersey-fields label { display: grid; gap: 2px; min-width: 0; }
+.jersey-fields :is(input, select) { width: 100%; }
+.heads.jersey-choices img { width: auto; max-width: 100%; height: 132px; margin: auto; object-fit: contain; }
+
+.gear-board { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.gear-sets { display: grid; gap: 4px; }
+.gear-sets p { margin: 0; }
+.gear-set { display: flex; align-items: center; gap: 8px; height: auto; min-height: 36px; padding: 4px 8px; text-align: left; }
+.gear-set[aria-pressed="true"] { background: var(--select); border-color: var(--select-edge); }
+.gear-jersey { flex: none; width: 32px; }
+.gear-jersey img { display: block; max-width: 32px; max-height: 44px; }
+.gear-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gear-name .quiet { display: block; font-size: 12px; }
+.dots { flex: none; display: flex; }
+.dots span { width: 12px; height: 20px; border: 1px solid var(--edge); }
+.dots span + span { border-left: 0; }
+.gear-detail > * + * { margin-top: 12px; }
+.gear-zones { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.team-swatches { flex-wrap: wrap; gap: 4px; }
+.team-swatches button[style] { width: 28px; padding: 0; }
+.team-mask { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 8px; align-items: center; padding: 4px 0; }
+.mask-picture { grid-column: 2; }
+.mask-picture img { display: block; height: 72px; }
+@media (max-width: 1100px) { .gear-board { grid-template-columns: minmax(0, 1fr); } }
+.team-data > .warn { overflow: hidden; } /* beside the logo, not under it */

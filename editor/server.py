@@ -30,6 +30,7 @@ STATIC = {
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
+    "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
@@ -200,6 +201,52 @@ class Editor:
             return (lambda: game.picture(kind, key) or beside()), stamp
         png = beside()
         return ((lambda: png), hashlib.sha1(png).hexdigest()) if png else None
+
+    def jersey_picture(self, *numbers):
+        numbers = tuple(map(int, numbers))
+        stamp = self.game.look("jersey", numbers)
+        return ((lambda: self.game.picture("jersey", numbers)), stamp) if stamp else None
+
+    # ── Teams ──────────────────────────────────────────────────────────────
+
+    def team(self, team):
+        """Everything on a team's Team Data, Jerseys and Equipment tabs, with the names the game's menus have."""
+        teams = self.open_roster().team_data
+        page = teams.page(team)
+        page["menus"] = self.game.team_names(page["values"].get("artAbbr"))
+        page["jerseyNames"] = self.game.jersey_names(
+            {f"{j['cut']}_{j['art']}_{j['variant']}" for j in page["jerseys"]})
+        return page
+
+    def all_jerseys(self):
+        """What is known about every jersey, to choose one from."""
+        about = self.open_roster().team_data.jersey_owners()
+        return {**about, "names": self.game.jersey_names({*about["called"], *self.game.available()["jersey"]})}
+
+    def edit_team(self, team, what, body):
+        roster = self.open_roster()
+        teams = roster.team_data
+        match what:
+            case []:
+                teams.edit(team, body["changes"])
+            case ["jersey"]:
+                teams.add_jersey(team, body["cut"], body["art"], body["variant"])
+            case ["jersey", row]:
+                teams.edit_jersey(team, int(row), body["changes"])
+            case ["jersey", row, "remove"]:
+                teams.remove_jersey(team, int(row))
+            case ["jersey", row, "move"]:
+                teams.move_jersey(team, int(row), body["step"])
+            case ["gear", kind]:
+                teams.add_gear(team, kind, body.get("jersey"))
+            case ["gear", kind, "remove"]:
+                teams.remove_gear(team, kind, body["rows"])
+            case ["gear", kind, row]:
+                teams.color_gear(team, kind, int(row), body["colors"])
+            case _:
+                raise LookupError
+        return {**self.team(team), "team": next(t for t in roster.teams if t["id"] == team),
+                "leagues": roster.named_leagues(self.league_names)}
 
     def texture(self, kind, number):
         return (self.game.texture(kind, int(number)) if number.isdecimal() else None) or gear.texture(kind, number)
@@ -466,8 +513,11 @@ def make_server(editor, port=0):
                 self._error(404, "Not found.")
 
         def _picture(self, parts):
-            m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?", "/".join(parts))
-            found = editor.picture(*m.groups()) if m else None
+            m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
+            if m and m[4]:
+                found = editor.jersey_picture(*m.groups()[1:]) if m[1] == "jersey" else None
+            else:
+                found = editor.picture(*m.groups()[:3]) if m else None
             if not found:
                 return self._error(404, "No picture.")
             draw, stamp = found
@@ -518,11 +568,15 @@ def make_server(editor, port=0):
                 case ["index"]:
                     return editor.open_roster().index(editor.league_names)
                 case ["schema"]:
-                    return editor.open_roster().schema(editor.game)
+                    return editor.open_roster().schema(editor.game, editor.league_names)
                 case ["player", number]:
                     return editor.open_roster().player(int(number))
                 case ["transactions"]:
                     return editor.open_roster().transactions.state()
+                case ["team", team]:
+                    return editor.team(int(team))
+                case ["jerseys"]:
+                    return editor.all_jerseys()
                 case ["team-gear", team]:
                     return editor.open_roster().team_gear(int(team))
                 case ["lines", team]:
@@ -572,6 +626,8 @@ def make_server(editor, port=0):
                         answer = editor.open_roster().edit(int(number), body["changes"])
                     case ["team", team, "player", number]:
                         answer = editor.open_roster().set_member(int(team), int(number), body)
+                    case ["team", team, *what]:
+                        answer = editor.edit_team(int(team), what, body)
                     case ["transactions"]:
                         editor.open_roster().transactions.make(body["moves"])
                         answer = editor.open_roster().transactions.state()
