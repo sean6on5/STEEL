@@ -7,6 +7,8 @@ import sys
 import tkinter as tk
 from tkinter import filedialog
 
+DDS = [("DDS pictures", "*.dds *.DDS"), ("All files", "*.*")]
+
 
 def main():
     root = tk.Tk()
@@ -20,6 +22,11 @@ def main():
                                             defaultextension=".db", **options)
     elif mode == "career":
         path = filedialog.askopenfilename(title="Choose nhlng.db", **options)
+    elif mode == "open-dds":
+        path = filedialog.askopenfilename(title=name, **{**options, "filetypes": DDS})
+    elif mode == "save-dds":
+        path = filedialog.asksaveasfilename(title="Export mask as", initialfile=name, defaultextension=".dds",
+                                            **{**options, "filetypes": DDS})
     elif mode == "folder":
         path = filedialog.askdirectory(title=name, parent=root, initialdir=start or None, mustexist=True)
     else:

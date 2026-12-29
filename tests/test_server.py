@@ -11,6 +11,7 @@ from editor.server import Editor, make_server
 from editor.settings import Settings
 from tests.make_roster import write_career_file, write_roster
 from tests.test_gamefiles import card, language
+from tests.test_masks import PATH, dds
 
 
 class ServerTest(unittest.TestCase):
@@ -111,6 +112,27 @@ class ServerTest(unittest.TestCase):
         status, answer = self.post("/api/save-as", {})
         self.assertEqual((status, answer["file"]["name"], answer["unsaved"]), (200, "New.db", []))
         self.assertEqual(Path(self.roster).read_bytes(), original)
+
+    def test_import_and_export_a_mask(self):
+        mod = self.folder / "mod"
+        (mod / "rendering").mkdir(parents=True)
+        self.assertEqual(self.post("/api/mask/export/0/7", {})[0], 422)
+        self.assertFalse(self.post("/api/mask/import/0/7", {})[1]["done"])
+        self.picked = str(self.folder / "mine.dds")
+        Path(self.picked).write_bytes(dds())
+        self.assertEqual(self.post("/api/mask/import/0/7", {})[0], 422)  # no mod folder yet
+        self.post("/api/folder/mod", {"path": str(mod)})
+        for replaced in (False, True):
+            status, answer = self.post("/api/mask/import/0/7", {})
+            self.assertEqual((status, answer), (200, {"done": True, "file": "goaliehelmet_0_7_cm.rpsgl", "replaced": replaced}))
+        self.assertTrue((mod / PATH.format(0, 7)).is_file())
+        self.picked = str(self.folder / "out.dds")
+        self.assertTrue(self.post("/api/mask/export/0/7", {})[1]["done"])
+        self.assertEqual(Path(self.picked).read_bytes()[128:], dds()[128:])
+        Path(self.picked).write_bytes(dds(copies=1))
+        status, answer = self.post("/api/mask/import/0/7", {})
+        self.assertEqual((status, "no mipmaps" in answer["error"]), (422, True))
+        self.assertEqual(self.post("/api/mask/import/-1/7", {})[0], 404)
 
     def test_game_folders(self):
         root = self.folder / "game" / "USRDIR"

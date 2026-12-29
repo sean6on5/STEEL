@@ -428,7 +428,7 @@ function gameFolders(changed = () => {}) {
   let wrong = null; // a folder that was refused
   const draw = () => node.replaceChildren(
     el("p", {}, "Player cards, equipment and league names come from your mod, and from the original game where your mod has none. "
-      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders."),
+      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that a mask you import is saved in your mod."),
     ...state.folders.map(({ kind, path, problem, found }) => {
       if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
       const input = el("input", { type: "text", id: `folder-${kind}`, spellcheck: "false", placeholder: "No folder chosen",

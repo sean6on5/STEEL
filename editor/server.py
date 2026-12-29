@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, career_tool, fhm_import, gear, images, models
+from . import APP_NAME, career_tool, fhm_import, gear, images, masks, models
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -68,6 +68,7 @@ class Editor:
         self.picker = picker
         self.roster = None
         self.career = None
+        self.dds_folder = ""  # where the last .dds was
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
         self.lock = threading.RLock()
         self.read_game()
@@ -200,6 +201,39 @@ class Editor:
 
     def texture(self, kind, number):
         return (self.game.texture(kind, int(number)) if number.isdecimal() else None) or gear.texture(kind, number)
+
+    def import_mask(self, style, paint):
+        """Asks for a .dds and puts it in the mod as a mask paint."""
+        path = self.picker("open-dds", self.dds_folder, f"Choose the DDS for mask style {style}, paint {paint}")
+        if not path:
+            return {"done": False}
+        self.dds_folder = os.path.dirname(path)
+        try:
+            with open(path, "rb") as f:
+                data = f.read(masks.LARGEST_FILE)
+        except OSError as ex:
+            raise EditError(f"Couldn't read {os.path.basename(path)}: {ex.strerror or ex}.") from ex
+        with self.lock:
+            self.read_game()  # the mod may have changed since
+            try:
+                written, replaced = self.game.write_mask(style, paint, data)
+            except images.ImageError as ex:
+                raise EditError(str(ex)) from ex
+            self.read_game()
+        return {"done": True, "file": os.path.basename(written), "replaced": replaced}
+
+    def export_mask(self, style, paint):
+        """Saves a mask paint as a .dds, where the person wants it."""
+        self.read_game()
+        found = self.game.layers("mask", paint, style)
+        if not found or found[0].kind not in images.BLOCKS:
+            raise EditError(f"Your game files have no texture for mask style {style}, paint {paint}.")
+        path = self.picker("save-dds", self.dds_folder, f"goaliehelmet_{style}_{paint}_cm.dds")
+        if not path:
+            return {"done": False}
+        self.dds_folder = os.path.dirname(path)
+        masks.write(os.path.abspath(path), masks.to_dds(found[0]))
+        return {"done": True, "file": os.path.basename(path)}
 
     def open_roster(self):
         if not self.roster:
@@ -522,6 +556,8 @@ def make_server(editor, port=0):
                     return editor.state()
                 case ["save-as"]:
                     return {"saved": editor.save_as(), **editor.state()}
+                case ["mask", ("import" | "export") as way, style, paint] if style.isdecimal() and paint.isdecimal():
+                    return (editor.import_mask if way == "import" else editor.export_mask)(int(style), int(paint))
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
             with editor.lock:

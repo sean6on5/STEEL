@@ -14,6 +14,8 @@ BLOCKS = {"DXT1": 8, "DXT3": 16, "DXT5": 16}
 PS3_FORMATS = {0x83F1: "DXT1", 0x83F2: "DXT3", 0x83F3: "DXT5"}
 # The low six bits of an Xbox 360 texture format.
 XBOX_FORMATS = {6: "BGRA", 18: "DXT1", 19: "DXT3", 20: "DXT5"}
+# The numbers newer .dds files have for the same formats.
+DX10_FORMATS = {71: "DXT1", 72: "DXT1", 74: "DXT3", 75: "DXT3", 77: "DXT5", 78: "DXT5"}
 RECORD = b"\x00\x01\x00\x30"
 
 
@@ -46,9 +48,29 @@ def _dds(data):
     height, width = struct.unpack_from("<II", data, 12)
     flags, code, bits, *masks = struct.unpack_from("<I4s5I", data, 80)
     kind = code.decode("latin-1") if flags & 4 else "BGRA"
+    start = 128
+    if kind == "DX10":
+        kind, start = DX10_FORMATS.get(struct.unpack_from("<I", data, 128)[0]), 148
     if kind not in BLOCKS and not (kind == "BGRA" and bits == 32 and masks[0] == 0xFF0000):
         raise ImageError("unknown format")
-    return Texture(kind, width, height, data[128:])
+    picture = Texture(kind, width, height, data[start:])
+    copies, = struct.unpack_from("<I", data, 28)
+    picture.copies = _copies(picture, data, start, copies)
+    return picture
+
+
+def _copies(picture, data, offset, count):
+    """The smaller copies that follow a picture, which counts as one of `count` itself."""
+    kind, width, height, found = picture.kind, picture.width, picture.height, []
+    for _ in range(count - 1):
+        if width == height == 1:
+            break
+        offset += Texture.size(kind, width, height)
+        width, height = max(1, width // 2), max(1, height // 2)
+        if offset + Texture.size(kind, width, height) > len(data):
+            break
+        found.append(Texture(kind, width, height, data[offset:]))
+    return found
 
 
 def _tiled(x, y, width, unit):
@@ -137,15 +159,7 @@ def _rpsgl(data, widest):
         offset += Texture.size(kind, width, height)
         width, height, copies = width // 2, height // 2, copies - 1
     picture = Texture(kind, width, height, data[offset:])
-    picture.copies = []
-    for _ in range(copies - 1):
-        if width == height == 1:
-            break
-        offset += Texture.size(kind, width, height)
-        width, height = max(1, width // 2), max(1, height // 2)
-        if offset + Texture.size(kind, width, height) > len(data):
-            break
-        picture.copies.append(Texture(kind, width, height, data[offset:]))
+    picture.copies = _copies(picture, data, offset, copies)
     return picture
 
 

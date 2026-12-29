@@ -144,6 +144,13 @@ const gear3d = (() => {
     });
   });
 
+  /** Lets go of the textures of one item, as its file has changed. */
+  function renew(model, number) {
+    const key = `${model}/${number}`;
+    skins.get(key)?.then((made) => made?.forEach((one) => gl?.deleteTexture(one)));
+    skins.delete(key);
+  }
+
   /** Frees the textures of gear that is no longer shown. */
   function forget(wanted) {
     for (const [key, work] of skins) {
@@ -219,7 +226,7 @@ const gear3d = (() => {
     gl.depthMask(true); // clearing needs it
   }
 
-  const self = { canvas, get, start, shape, skin, forget, draw, restored: null };
+  const self = { canvas, get, start, shape, skin, renew, forget, draw, restored: null };
   return self;
 })();
 
@@ -327,7 +334,7 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
     const worn = JSON.stringify([valueOf(page, "hand"), ...kinds.flatMap((part) => parts[part].pieces().map((piece) => [piece.model, piece.skin]))]);
     if (worn !== last) { last = worn; load(); } else redraw();
   });
-  return { node, redraw };
+  return { node, redraw, load };
 }
 
 /** What a goalie's mask, pads, blocker, trapper and stick look like in their colors. Its `tint` shows a color that
@@ -369,7 +376,7 @@ function goaliePreview(page) {
       { ...lying, model: "stick", skin: ["stick", valueOf(page, "goalieStick")], colors: colors("stick") },
       { ...lying, model: "blade", around: "stick", plain: () => TAPE[valueOf(page, "tape")] || TAPE[1], extra: true }] },
   }, { note: (view) => style() === NO_MASK && ["all", "mask"].includes(view) ? "Mask style #8 has no model, so it is shown as no mask." : "" });
-  return shown && { node: shown.node, tint(key, value) { trying[key] = value; shown.redraw(); } };
+  return shown && { node: shown.node, load: shown.load, tint(key, value) { trying[key] = value; shown.redraw(); } };
 }
 
 /** What a skater's helmet, gloves, skates and stick look like. Gloves and helmets are in the team's own colors. */
