@@ -116,7 +116,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Arena data.** The Arena Data tab of an arena changes every value in its row of the Arenas table except the ID, which teams find it by.
 - Beside a number that is for a file, it says which of your game folders has that file. Point at it for the file's name.
-- The goal horn, period horn and chant are the numbers in `audio/sfx`, such as `4_goal.abk`. Some numbers in the original game have no file there.
+- The goal horn, period horn and chant are the numbers in `audio/sfx`, such as `004_goal.abk`. Some numbers in the original game have no file there.
 - 999 is the plain power ring and bounce map. The Center Ice Logo is 0 for every arena in the original game.
 
 **Arena textures (PS3).** The Textures tab of an arena shows everything drawn on it, with Import and Export for each picture.

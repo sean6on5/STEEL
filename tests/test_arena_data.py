@@ -42,12 +42,12 @@ class ArenaDataTest(unittest.TestCase):
         self.assertFalse(self.roster.db.dirty)
 
     def test_files(self):
-        for path in ("original/audio/sfx/5_goal.abk", "original/rendering/puck/puck_0_cm.rpsgl", "mod/rendering/puck/puck_0_cm.rpsgl"):
+        for path in ("original/audio/sfx/005_goal.abk", "original/rendering/puck/puck_0_cm.rpsgl", "mod/rendering/puck/puck_0_cm.rpsgl"):
             (self.folder / path).parent.mkdir(parents=True, exist_ok=True)
             (self.folder / path).write_bytes(b"x")
         game = GameFiles(*(str(self.folder / kind) for kind in ("mod", "original")))
         found = arena_data.files(game, self.arenas.data(7))
-        self.assertEqual(found["goal"], {"name": "5_goal.abk", "from": "original"})
+        self.assertEqual(found["goal"], {"name": "005_goal.abk", "from": "original"})
         self.assertEqual(found["puck"], {"name": "puck_0_cm.rpsgl", "from": "mod"})
         self.assertEqual(found["art"], {"name": "stadium_3_container_0.rpsgl", "from": None})
 

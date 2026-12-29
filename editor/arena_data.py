@@ -34,9 +34,9 @@ FILES = {
     "bounce": "rendering/icesurface/icesurface_{}_bm",
     "ring": "rendering/effects/powerring_{}_0",
     "puck": "rendering/puck/puck_{}_cm",
-    "chant": "audio/sfx/{}_chant",
-    "goal": "audio/sfx/{}_goal",
-    "period": "audio/sfx/{}_period",
+    "chant": "audio/sfx/{:03}_chant",
+    "goal": "audio/sfx/{:03}_goal",
+    "period": "audio/sfx/{:03}_period",
 }
 ENDINGS = (".rpsgl", ".rx2", ".abk")
 
