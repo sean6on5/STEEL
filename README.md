@@ -42,3 +42,54 @@ I’d love to add in Goalie Pad editing, and possibly Texture Importing so you c
 - DPyro on Operation Sports for sharing an NHL 14 XML to allow mapping and easy editing of these attributes.
 Generous open source contributors who made this tool’s dependencies, such as Tkinter and Pillow.
 Countless other modders who surely contributed in some way, I just didn’t directly use their work for this.
+
+
+## New editor (in progress)
+
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players can be edited. Teams and arenas can only be looked at so far.
+
+- Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
+- It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
+- Nothing is written until you press Save (Ctrl+S). The first save keeps the original beside it as a `.bak` file.
+- The app's name is set in `editor/__init__.py`.
+- To run the tests: `python -m unittest`
+
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that masks you import go into your mod.
+- Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
+- Equipment your mod adds shows up in the lists by its number.
+- Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
+- Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
+- New files are noticed when you open a roster or reload the window.
+
+**Goalie gear in 3D.** The Equipment tab of a goalie shows the pads, blocker, trapper and stick in the goalie's own colors, and the mask in its paint. Drag to turn them.
+- It needs the game folders for the textures, and the models in `equipment models/goalie`: `goaliepad_0.rx2`, `goaliestick_0_2.rx2`, and `blocker_0_0.rx2`, `blocker_1_0.rx2`, `trapper_0_0.rx2` and `trapper_1_0.rx2` for the left (0) and right (1) hand.
+- Masks are `helmet_0_2.rx2` and cages `cage_0_0_2.rx2` in the same folder, where the first number is the mask style. A style without one there uses the model in the game folders, which is also where neck protectors come from. Style 8 is no mask.
+- Each `_tm` file, from `_0_tm` up, says where three of the nine colors go: red, green and blue are the first, second and third. The `_dm` file goes on top. A stick has one `_tm` and three colors.
+- Pick a zone, then click one of the team's colors, or any spot in an image you open, drop or paste. The Recolor buttons put the team's colors on a whole piece at once.
+- The brand filter goes by the Brand column in `csv`, or the first word of a name from `fe/loc/nhl_eng_us.db`. Gear without a brand only shows under All brands.
+
+**Mask paints** are named for the team whose starter or backup has them in the Teams table. Paints that no team has, or more than three share, are listed as Create-a-player. If both game folders are set, paints only your mod has are listed as Added by your mod.
+
+**Mask textures (PS3).** The Import DDS and Export DDS buttons on a goalie's Equipment tab work on the mask style and paint that are chosen.
+- The .dds has to be 512 × 512, DXT1 (BC1), with mipmaps, like the game's own.
+- Importing writes `rendering/goaliehelmet/goaliehelmet_[style]_[paint]_cm.rpsgl` in your mod folder. If your mod has that file, it's replaced, and the first one is kept beside it as a `.bak` file. If not, it's created. The original game is never changed.
+- For a paint that doesn't exist yet, choose Other number… in the Mask Paint list first.
+
+**Skater gear in 3D.** The Equipment tab of a skater shows the helmet, gloves, skates and stick.
+- The models go in `equipment models/player`: `glove_0.rx2`, `playerskate_2.rx2`, `playerstick_0_2.rx2`, and one for each helmet, such as `helmet_6_2.rx2`. The right-handed stick, the stick tape, the tongues and laces of the skates, the visors and the chin straps come from the game folders.
+- Without the models, the tab shows flat pictures instead.
+- Gloves and helmets are in the team's default colors. Those are variant 0 in the Stock Team Equipment table, where gloves are equipment 5 and helmets 8. If a team has no variant 0, its lowest one is used. Rows for one brand are only used if a team has no others.
+
+**What it reads from this folder**
+- `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
+- `audio.txt` and `audiocustom.txt`: the names the announcer can say, for the Name Audio list.
+- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Real players' faces go in `createplayer/named player heads` as `head_1082.png`, with names in its `head.txt`. Heads and eyes always come from here, never from the game folders.
+- `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing players and careers. `fhm-players.db` holds what was read from them, ready to use, and works without the exports. It's made again by itself when you add or replace a season, as long as the other seasons are there too.
+
+**Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.
+
+**Import player from FHM**, on the Personal Data tab, brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` skill by skill, with an FHM 15 as 85 and a 20 as 99. The middle and the size of a step above and below it can be changed at the top of that file. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
+
+**Career Stat Update Tool**, at the top of the window, does the NHL career stats of whole leagues or teams at once. It finds each player in the FHM data by name, and by birthday when several share one. Anyone with no match, several, or a doubtful one is listed so you can choose the match yourself. It can also clear their career stats instead, and the Career Data tab does that for one player. Only NHL seasons are brought in from FHM.
+
+**Overalls** are estimated from the ratings (`editor/overall.py`), because the game works them out itself and ignores the stored number.

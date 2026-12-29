@@ -1,0 +1,183 @@
+import http.client
+import json
+import re
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from editor.gamefiles import CARDS
+from editor.server import Editor, make_server
+from editor.settings import Settings
+from tests.make_roster import write_career_file, write_roster
+from tests.test_gamefiles import card, language
+from tests.test_masks import PATH, dds
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.roster = str(write_roster(self.folder / "Roster.db"))
+        self.picked = None
+        self.settings_path = self.folder / "settings.json"
+        editor = Editor(Settings(self.settings_path), picker=lambda *args: self.picked)
+        self.server = make_server(editor)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.port = self.server.server_address[1]
+        page = self.request("GET", "/", token=None)[1].decode()
+        self.token = re.search(r'editor-token" content="([^"]+)"', page).group(1)
+
+    def request(self, method, path, body=None, token="ours", host=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(connection.close)
+        headers = {"Host": host or f"127.0.0.1:{self.port}"}
+        if token:
+            headers["X-Editor-Token"] = self.token if token == "ours" else token
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        return response.status, response.read()
+
+    def json(self, *args, **kwargs):
+        status, body = self.request(*args, **kwargs)
+        return status, json.loads(body)
+
+    def test_open_then_browse(self):
+        self.assertEqual(self.json("GET", "/api/index")[0], 422)
+        status, state = self.json("POST", "/api/open", json.dumps({"path": self.roster}))
+        self.assertEqual((status, state["file"]["name"]), (200, "Roster.db"))
+        self.assertEqual(len(self.json("GET", "/api/index")[1]["players"]), 4)
+        self.assertEqual(self.json("GET", "/api/player/100")[0], 200)
+        self.assertEqual(self.json("GET", "/api/player/999")[0], 422)
+        self.assertEqual(self.json("GET", "/api/player/x")[0], 400)
+        self.assertEqual(Settings(self.settings_path).recent(), [self.roster])
+
+    def test_team_gear(self):
+        self.post("/api/open", {"path": self.roster})
+        status, answer = self.json("GET", "/api/team-gear/0")
+        self.assertEqual((status, sorted(answer), answer["gloves"][0]), (200, ["gloves", "helmet"], "#030405"))
+
+    def test_pick(self):
+        self.assertFalse(self.json("POST", "/api/pick", "{}")[1]["opened"])
+        self.picked = self.roster
+        self.assertTrue(self.json("POST", "/api/pick", "{}")[1]["opened"])
+
+    def test_failed_open_keeps_the_current_roster(self):
+        self.json("POST", "/api/open", json.dumps({"path": self.roster}))
+        bad = self.folder / "bad.db"
+        bad.write_bytes(b"nope")
+        status, answer = self.json("POST", "/api/open", json.dumps({"path": str(bad)}))
+        self.assertEqual(status, 422)
+        self.assertIn("isn't a roster", answer["error"])
+        self.assertEqual(self.json("GET", "/api/state")[1]["file"]["name"], "Roster.db")
+
+    def post(self, path, body):
+        return self.json("POST", path, json.dumps(body))
+
+    def test_edit_and_save(self):
+        self.post("/api/open", {"path": self.roster})
+        self.assertEqual(self.json("GET", "/api/schema")[0], 200)
+        status, answer = self.post("/api/player/100", {"changes": {"first": "Walter"}})
+        self.assertEqual((status, answer["player"]["first"], answer["unsaved"]), (200, "Walter", ["Roster.db"]))
+        self.assertEqual(self.post("/api/player/100", {"changes": {"weight": 5}})[0], 422)
+        # Opening another file would lose the change, so it takes a yes.
+        status, answer = self.post("/api/open", {"path": self.roster})
+        self.assertEqual((status, answer["confirm"]), (409, True))
+        self.assertEqual(self.post("/api/save", {})[1]["unsaved"], [])
+        self.post("/api/open", {"path": self.roster})
+        self.assertEqual(self.json("GET", "/api/player/100")[1]["values"]["first"], "Walter")
+
+    def test_career_file(self):
+        self.post("/api/open", {"path": self.roster})
+        self.assertIsNone(self.json("GET", "/api/career/100")[1]["file"])
+        self.assertEqual(self.post("/api/career-file", {"path": self.roster})[0], 422)
+        career = str(write_career_file(self.folder / "nhlng.db"))
+        self.assertEqual(self.json("GET", "/api/career/100")[1]["suggestion"]["path"], career)
+        self.assertTrue(self.post("/api/career-file", {"path": career})[1]["chosen"])
+        answer = self.json("GET", "/api/career/100")[1]
+        self.assertEqual((answer["otherName"], len(answer["rows"]["season"])), (None, 1))
+        self.assertEqual(self.json("GET", "/api/career/200")[1]["otherName"], "")
+        status, answer = self.post("/api/career/100", {"season": []})
+        self.assertEqual((status, answer["rows"]["season"], answer["unsaved"]), (200, [], ["nhlng.db"]))
+        self.assertEqual(Settings(self.settings_path).career(), career)
+
+    def test_save_as(self):
+        self.post("/api/open", {"path": self.roster})
+        self.post("/api/player/100", {"changes": {"first": "Copy"}})
+        original = Path(self.roster).read_bytes()
+        self.picked = str(self.folder / "New.db")
+        status, answer = self.post("/api/save-as", {})
+        self.assertEqual((status, answer["file"]["name"], answer["unsaved"]), (200, "New.db", []))
+        self.assertEqual(Path(self.roster).read_bytes(), original)
+
+    def test_import_and_export_a_mask(self):
+        mod = self.folder / "mod"
+        (mod / "rendering").mkdir(parents=True)
+        self.assertEqual(self.post("/api/mask/export/0/7", {})[0], 422)
+        self.assertFalse(self.post("/api/mask/import/0/7", {})[1]["done"])
+        self.picked = str(self.folder / "mine.dds")
+        Path(self.picked).write_bytes(dds())
+        self.assertEqual(self.post("/api/mask/import/0/7", {})[0], 422)  # no mod folder yet
+        self.post("/api/folder/mod", {"path": str(mod)})
+        for replaced in (False, True):
+            status, answer = self.post("/api/mask/import/0/7", {})
+            self.assertEqual((status, answer), (200, {"done": True, "file": "goaliehelmet_0_7_cm.rpsgl", "replaced": replaced}))
+        self.assertTrue((mod / PATH.format(0, 7)).is_file())
+        self.picked = str(self.folder / "out.dds")
+        self.assertTrue(self.post("/api/mask/export/0/7", {})[1]["done"])
+        self.assertEqual(Path(self.picked).read_bytes()[128:], dds()[128:])
+        Path(self.picked).write_bytes(dds(copies=1))
+        status, answer = self.post("/api/mask/import/0/7", {})
+        self.assertEqual((status, "no mipmaps" in answer["error"]), (422, True))
+        self.assertEqual(self.post("/api/mask/import/-1/7", {})[0], 404)
+
+    def test_game_folders(self):
+        root = self.folder / "game" / "USRDIR"
+        file = root / CARDS / "p0_4000" / "p7.big"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(card((255, 0, 0, 255)))
+        (root / "fe" / "loc").mkdir()
+        (root / "fe" / "loc" / "nhl_eng_us.db").write_bytes(
+            language({"NHL": "2020s", "SMLIIGA": "Unavailable", "QMJHL": "Unavailable"}))
+        self.post("/api/open", {"path": self.roster})
+        self.assertEqual(self.request("GET", "/picture/card/7")[0], 404)
+        self.assertEqual(self.post("/api/folder/mod", {"path": str(self.folder)})[0], 422)
+        self.assertEqual(self.post("/api/folder/csv", {"path": str(root)})[0], 404)
+        status, answer = self.post("/api/folder/mod", {"path": f'"{root.parent}"'})  # as Windows copies a path
+        self.assertEqual((status, answer["chosen"], answer["folders"][0]["found"]["cards"]), (200, True, 1))
+        self.assertEqual(self.request("GET", "/picture/card/7")[0], 200)
+        self.assertEqual(self.json("GET", "/api/schema")[1]["pictures"]["card"], [7])
+        self.assertEqual([league["name"] for league in self.json("GET", "/api/index")[1]["leagues"]],
+                         ["2020s", "Unavailable (Liiga)", "Unavailable (QMJHL)", "Added league 22"])
+        self.assertEqual(Settings(self.settings_path).folders(), {"mod": str(root.parent)})
+        # A folder that went away is still remembered.
+        file.parents[6].rename(self.folder / "away")
+        mod = self.json("GET", "/api/state")[1]["folders"][0]
+        self.assertEqual((mod["path"], mod["found"], bool(mod["problem"])), (str(root.parent), None, True))
+        self.assertFalse(self.post("/api/folder/mod", {})[1]["chosen"])  # the dialog was cancelled
+        self.assertEqual(self.post("/api/folder/mod", {"path": ""})[1]["folders"][0]["path"], "")
+        self.assertEqual(Settings(self.settings_path).folders(), {})
+
+    def test_bad_requests(self):
+        for body in ("", "[]", "{}", "not json", '{"path": 5}'):
+            self.assertEqual(self.json("POST", "/api/open", body)[0], 400, body)
+
+    def test_other_sites_are_refused(self):
+        self.assertEqual(self.request("GET", "/api/state", token=None)[0], 403)
+        self.assertEqual(self.request("GET", "/api/state", token="wrong")[0], 403)
+        self.assertEqual(self.request("GET", "/", host="evil.example")[0], 403)
+
+    def test_only_listed_files_are_served(self):
+        self.assertEqual(self.request("GET", "/app.js")[0], 200)
+        self.assertEqual(self.request("GET", "/gear3d.js")[0], 200)
+        for path in ("/../server.py", "/picture/head/..", "/picture/../1", "/picture/head/x", "/picture/mask/1_", "/picture/head",
+                     "/api/texture/stick/x", "/api/texture/csv/1", "/api/model/../pads", "/api/model/pads_2",
+                     "/api/layers/pads/x", "/api/layers/skate/1", "/api/layers/pads/999", "/api/nothing"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
+
+
+if __name__ == "__main__":
+    unittest.main()

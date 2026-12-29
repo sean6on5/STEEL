@@ -1,0 +1,577 @@
+"use strict";
+
+const token = document.querySelector('meta[name="editor-token"]').content;
+const APP_NAME = document.title;
+const $ = (id) => document.getElementById(id);
+const POSITIONS = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defenseman", G: "Goalie" };
+const ROW = 24; // row height in pixels, the same as --row in style.css
+
+let state = { file: null, recent: [], unsaved: [] };
+let db = null;
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+/** Builds an element. Children are added as text or nodes, never as HTML. */
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "style") Object.assign(node.style, value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+async function api(path, body) {
+  const options = { headers: { "X-Editor-Token": token } };
+  if (body !== undefined) Object.assign(options, { method: "POST", body: JSON.stringify(body) });
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new Error("The editor has stopped. Start it again.");
+  }
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error), { confirm: data.confirm });
+  return data;
+}
+
+function showProblem(error) {
+  $("problem").textContent = error ? error.message : "";
+  $("problem").hidden = !error;
+}
+
+/** A short message in the status bar. It goes away when the list changes. */
+const note = (text) => { $("status").textContent = text; };
+
+function setUnsaved(names) {
+  state.unsaved = names;
+  $("save").disabled = !names.length;
+  $("unsaved").textContent = names.length ? "Unsaved changes" : "";
+  $("unsaved").title = names.join(", ");
+}
+
+const number = (n) => n.toLocaleString("en-US");
+/** Lowercase without accents, so "Karpat" finds "Kärpät". */
+const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+const birthday = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${y}`; };
+
+function groupBy(items, key) {
+  const groups = new Map();
+  for (const item of items) {
+    const k = key(item);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(item);
+  }
+  return groups;
+}
+
+// ── Roster data ────────────────────────────────────────────────────────────
+
+function prepare(raw) {
+  const byId = (items) => new Map(items.map((item) => [item.id, item]));
+  const data = {
+    ...raw,
+    player: byId(raw.players), team: byId(raw.teams), arena: byId(raw.arenas), league: byId(raw.leagues),
+    roster: groupBy(raw.memberships, (m) => m.team),
+    arenaTeams: groupBy(raw.teams, (t) => t.arena),
+  };
+  for (const p of data.players) p.key = fold(`${p.first} ${p.last}`);
+  for (const t of data.teams) t.key = fold(`${t.name} ${t.abbr}`);
+  for (const a of data.arenas) a.key = fold(`${a.name} ${a.city}`);
+
+  // Like NHLView, the player list has a row for each team a player is on.
+  const teamsOf = groupBy(raw.memberships.filter((m) => data.team.has(m.team)), (m) => m.player);
+  data.playerRows = data.players.flatMap((p) => {
+    const jerseys = new Map((teamsOf.get(p.id) || []).map((m) => [m.team, m.jersey]));
+    if (!jerseys.size) return [{ key: `${p.id}/`, item: p, team: null, jersey: p.jersey }];
+    return [...jerseys].sort(([a], [b]) => (b === p.team) - (a === p.team)) // own club first
+      .map(([team, jersey]) => ({ key: `${p.id}/${team}`, item: p, team: data.team.get(team), jersey }));
+  });
+  data.teamRows = data.teams.map((t) => ({ key: String(t.id), item: t }));
+  data.arenaRows = data.arenas.map((a) => ({ key: String(a.id), item: a }));
+  return data;
+}
+
+const noTeam = (player) => player.freeAgent ? "Free agent" : "None";
+
+// ── List ───────────────────────────────────────────────────────────────────
+
+/** A sortable list. Only the rows in view are in the page, so thousands stay fast. */
+class List {
+  /** columns: { label, width, right, value(row) for sorting, text(row) if shown differently } */
+  constructor(columns, { label, sort = 0, onSelect, onOpen }) {
+    Object.assign(this, { columns, sort, onSelect, onOpen, descending: false, rows: [], selected: null });
+    this.headers = columns.map((c, i) => el("th", { scope: "col", class: c.right ? "right" : null, style: { width: c.width || "auto" } },
+      el("button", { type: "button", tabindex: "-1", onclick: () => this.sortBy(i) }, c.label)));
+    this.body = el("tbody");
+    this.scroller = el("div", { class: "scroll", tabindex: "0", onscroll: () => this.draw(), onkeydown: (e) => this.key(e) },
+      el("table", { role: "grid", "aria-label": label }, el("thead", {}, el("tr", {}, this.headers)), this.body));
+    this.none = el("p", { class: "none", hidden: true }, "Nothing matches.");
+    this.node = el("div", { class: "list" }, this.none, this.scroller);
+    new ResizeObserver(() => this.draw()).observe(this.scroller);
+  }
+
+  setRows(rows) {
+    this.rows = [...rows];
+    this.none.hidden = rows.length > 0;
+    this.order();
+  }
+
+  sortBy(column) {
+    this.descending = column === this.sort && !this.descending;
+    this.sort = column;
+    this.order();
+    this.reveal();
+  }
+
+  order() {
+    const { value } = this.columns[this.sort];
+    const blank = (v) => v === null || v === undefined || v === "";
+    this.rows.sort((a, b) => {
+      const [x, y] = [value(a), value(b)];
+      if (blank(x) || blank(y)) return blank(x) - blank(y); // blanks stay last either way
+      const order = typeof x === "number" ? x - y : collator.compare(x, y);
+      return this.descending ? -order : order;
+    });
+    this.headers.forEach((th, i) => {
+      if (i === this.sort) th.setAttribute("aria-sort", this.descending ? "descending" : "ascending");
+      else th.removeAttribute("aria-sort");
+    });
+    this.draw();
+  }
+
+  draw() {
+    const first = Math.max(0, Math.floor(this.scroller.scrollTop / ROW) - 10);
+    const last = Math.min(this.rows.length, first + Math.ceil(this.scroller.clientHeight / ROW) + 20);
+    const gap = (rows) => el("tr", { "aria-hidden": "true" },
+      el("td", { colspan: this.columns.length, style: { height: `${rows * ROW}px`, padding: "0" } }));
+    this.body.replaceChildren(
+      ...(first ? [gap(first)] : []),
+      ...this.rows.slice(first, last).map((row) => el("tr", {
+        class: "row", "aria-selected": String(row.key === this.selected),
+        onclick: () => this.select(row), ondblclick: () => this.onOpen?.(row),
+      }, this.columns.map((c) => {
+        const text = String((c.text || c.value)(row) ?? "");
+        return el("td", { class: c.right ? "right" : null, title: text }, text);
+      }))),
+      ...(last < this.rows.length ? [gap(this.rows.length - last)] : []));
+  }
+
+  select(row) {
+    this.selected = row.key;
+    this.reveal();
+    this.onSelect?.(row);
+  }
+
+  /** Scrolls just enough to show the selected row. */
+  reveal() {
+    const index = this.rows.findIndex((row) => row.key === this.selected);
+    if (index >= 0) {
+      const top = index * ROW;
+      const room = this.scroller.clientHeight - this.scroller.querySelector("thead").offsetHeight - ROW;
+      this.draw(); // sets the full height first, so there is somewhere to scroll to
+      if (top < this.scroller.scrollTop) this.scroller.scrollTop = top;
+      else if (top > this.scroller.scrollTop + room) this.scroller.scrollTop = top - room;
+    }
+    this.draw();
+  }
+
+  key(event) {
+    const page = Math.max(1, Math.floor(this.scroller.clientHeight / ROW) - 2);
+    const steps = { ArrowUp: -1, ArrowDown: 1, PageUp: -page, PageDown: page, Home: -Infinity, End: Infinity };
+    const index = this.rows.findIndex((row) => row.key === this.selected);
+    if (event.key in steps && this.rows.length) {
+      event.preventDefault();
+      this.select(this.rows[Math.min(this.rows.length - 1, Math.max(0, index + steps[event.key]))]);
+    } else if (event.key === "Enter" && index >= 0 && event.target === this.scroller) {
+      this.onOpen?.(this.rows[index]);
+    }
+  }
+}
+
+// ── Sections ───────────────────────────────────────────────────────────────
+
+const id = { label: "ID", width: "64px", right: true, value: (r) => r.item.id };
+const leagueFilter = () => ({ name: "league", all: "All leagues", options: db.leagues.map((l) => [l.id, l.name]) });
+
+const SECTIONS = {
+  players: {
+    label: "Players", one: "player", rows: () => db.playerRows, total: () => db.players.length, sort: 3,
+    columns: [
+      { label: "First Name", value: (r) => r.item.first },
+      { label: "Last Name", value: (r) => r.item.last },
+      { label: "Pos", width: "52px", value: (r) => r.item.pos },
+      id,
+      { label: "Team", width: "72px", value: (r) => r.team?.abbr },
+    ],
+    filters: () => [
+      { name: "pos", all: "All positions", options: Object.entries(POSITIONS) },
+      leagueFilter(),
+    ],
+    matches: (r, v) => (!v.pos || r.item.pos === v.pos) && (!v.league || r.team?.league === v.league),
+    tabs: { "Personal Data": personalData, Attributes: attributes, Equipment: equipment, "Career Data": careerData },
+  },
+  teams: {
+    label: "Teams", one: "team", rows: () => db.teamRows, total: () => db.teams.length, sort: 2,
+    columns: [
+      { label: "Team", value: (r) => r.item.name },
+      { label: "Abbr", width: "72px", value: (r) => r.item.abbr },
+      id,
+    ],
+    filters: () => [leagueFilter()],
+    matches: (r, v) => !v.league || r.item.league === v.league,
+    tabs: { "Team Data": teamData, Roster: teamRoster },
+  },
+  arenas: {
+    label: "Arenas", one: "arena", rows: () => db.arenaRows, total: () => db.arenas.length, sort: 2,
+    columns: [
+      { label: "Arena", value: (r) => r.item.name },
+      { label: "City", value: (r) => r.item.city },
+      id,
+    ],
+    filters: () => [],
+    matches: () => true,
+    tabs: { "Arena Data": arenaData },
+  },
+};
+
+let current = "players";
+/** Per section: its list, filter values, open tab and selected row. Kept while you switch. */
+let views = {};
+
+function makeView(name) {
+  const section = SECTIONS[name];
+  const view = { values: {}, tab: Object.keys(section.tabs)[0], row: null };
+  view.list = new List(section.columns, {
+    label: section.label, sort: section.sort,
+    onSelect: (row) => { view.row = row; showDetail(); },
+  });
+  const search = el("input", {
+    type: "search", placeholder: "Search", "aria-label": `Search ${section.label.toLowerCase()}`,
+    oninput: (e) => { view.values.q = e.target.value; applyFilters(name); },
+    onkeydown: (e) => {
+      if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); view.list.scroller.focus(); }
+    },
+  });
+  view.controls = [search, ...section.filters().map((f) => el("select", {
+    "aria-label": f.all, onchange: (e) => { view.values[f.name] = e.target.value; applyFilters(name); },
+  }, el("option", { value: "" }, f.all), f.options.map(([value, label]) => el("option", { value }, label))))];
+  return view;
+}
+
+function applyFilters(name) {
+  const section = SECTIONS[name];
+  const view = views[name];
+  const words = fold(view.values.q || "").split(/\s+/).filter(Boolean);
+  const rows = section.rows().filter((r) => words.every((w) => r.item.key.includes(w)) && section.matches(r, view.values));
+  view.list.scroller.scrollTop = 0;
+  view.list.setRows(rows);
+  view.shown = new Set(rows.map((r) => r.item)).size;
+  // Keep the selection if it's still listed, or else move to the first match.
+  if (!rows.some((r) => r.key === view.row?.key)) {
+    view.row = view.list.rows[0] || null;
+    view.list.selected = view.row?.key ?? null;
+  }
+  view.list.reveal();
+  if (name === current) { showDetail(); showStatus(); }
+}
+
+function showStatus() {
+  const section = SECTIONS[current];
+  const total = `${number(section.total())} ${section.one}s`;
+  $("status").textContent = views[current].shown === section.total() ? total : `${number(views[current].shown)} of ${total}`;
+}
+
+function tabBar(node, names, selected, choose) {
+  node.replaceChildren(...names.map(([key, label]) => el("button", {
+    type: "button", role: "tab", "aria-selected": String(key === selected), tabindex: key === selected ? "0" : "-1",
+    onclick: () => choose(key),
+  }, label)));
+  node.onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    const index = names.findIndex(([key]) => key === selected);
+    choose(names[(index + step + names.length) % names.length][0]);
+    // Choosing redraws the tabs, so look the bar up again.
+    (node.id ? $(node.id) : $("detail").querySelector(".tabs")).querySelector('[aria-selected="true"]').focus();
+  };
+}
+
+function showSection(name) {
+  current = name;
+  tabBar($("sections"), Object.entries(SECTIONS).map(([key, s]) => [key, s.label]), name, showSection);
+  if (!views[name]) {
+    views[name] = makeView(name);
+    $("filters").replaceChildren(...views[name].controls);
+    $("list").replaceChildren(views[name].list.node);
+    applyFilters(name);
+  } else {
+    $("filters").replaceChildren(...views[name].controls);
+    $("list").replaceChildren(views[name].list.node);
+    views[name].list.reveal();
+    showDetail();
+    showStatus();
+  }
+}
+
+function showDetail() {
+  const view = views[current];
+  const { tabs } = SECTIONS[current];
+  if (!view.row) return $("detail").replaceChildren(el("div", { class: "page" }));
+  const bar = el("div", { class: "tabs", role: "tablist", "aria-label": "Details" });
+  tabBar(bar, Object.keys(tabs).map((label) => [label, label]), view.tab, (label) => { view.tab = label; showDetail(); });
+  $("detail").replaceChildren(bar, tabs[view.tab](view.row.item, view.row));
+}
+
+/** Opens a player, team or arena in its own section, clearing filters that would hide it. */
+function goTo(name, item) {
+  showSection(name);
+  const view = views[name];
+  const find = () => view.list.rows.find((r) => r.item === item);
+  if (!find()) {
+    view.values = {};
+    view.controls.forEach((control) => { control.value = ""; });
+    applyFilters(name);
+  }
+  view.list.select(find());
+}
+
+// ── Detail tabs ────────────────────────────────────────────────────────────
+
+const form = (pairs) => el("dl", { class: "form" }, pairs.map(([label, value]) =>
+  [el("dt", {}, label), el("dd", {}, value === null || value === undefined ? "" : value)]));
+const page = (...children) => el("div", { class: "page" }, children);
+const linkTo = (section, item) => el("button", { type: "button", class: "link", onclick: () => goTo(section, item) }, item.name);
+const swatch = (color) => [el("span", { class: "swatch", style: { backgroundColor: color } }), color];
+
+function teamData(t) {
+  const arena = db.arena.get(t.arena);
+  return page(form([
+    ["Team Name", t.name],
+    ["League", db.league.get(t.league).name],
+    ["City", t.city],
+    ["Arena", arena ? linkTo("arenas", arena) : "None"],
+    ["Abbreviation", t.abbr],
+    ["Color 1", swatch(t.colors[0])],
+    ["Team ID", String(t.id)],
+    ["Color 2", swatch(t.colors[1])],
+  ]));
+}
+
+function teamRoster(t) {
+  const list = new List([
+    { label: "#", width: "48px", right: true, value: (r) => r.jersey },
+    { label: "First Name", value: (r) => r.item.first },
+    { label: "Last Name", value: (r) => r.item.last },
+    { label: "Pos", width: "52px", value: (r) => Object.keys(POSITIONS).indexOf(r.item.pos), text: (r) => r.item.pos },
+    { label: "C/A", width: "52px", value: (r) => r.captaincy },
+    { label: "Est. Ovr", width: "80px", right: true, value: (r) => r.item.overall },
+  ], {
+    label: `${t.name} roster`, sort: 3,
+    onOpen: (r) => goTo("players", r.item),
+  });
+  const rows = (db.roster.get(t.id) || []).filter((m) => db.player.has(m.player))
+    .map((m) => ({ ...m, key: String(m.player), item: db.player.get(m.player) }));
+  list.none.textContent = "Nobody is on this team.";
+  list.setRows(rows);
+  return el("div", { class: "page table" }, list.node);
+}
+
+function arenaData(a) {
+  const teams = db.arenaTeams.get(a.id) || [];
+  return page(form([
+    ["Arena Name", a.name],
+    ["Capacity", number(a.capacity)],
+    ["City", a.city],
+    ["Attendance", `${a.attendance}%`],
+    ["Arena ID", String(a.id)],
+    ["Home Teams", teams.length ? teams.map((t) => el("div", {}, linkTo("teams", t))) : "None"],
+  ]));
+}
+
+// ── Opening a roster ───────────────────────────────────────────────────────
+
+async function loadRoster() {
+  $("game-files").hidden = !state.file; // the start screen has them already
+  const [index, lists] = state.file ? await Promise.all([api("/api/index"), api("/api/schema")]) : [];
+  db = index ? prepare(index) : null;
+  handPicked = { picks: new Map(), done: new Map() };
+  schema = lists;
+  sheet = null;
+  setUnsaved(state.unsaved);
+  $("save").hidden = $("save-as").hidden = $("career-tool").hidden = !db;
+  views = {};
+  $("file").textContent = state.file ? state.file.path : "";
+  document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
+  $("start").hidden = Boolean(db);
+  $("editor").hidden = !db;
+  if (db) return showSection("players");
+  $("start").replaceChildren(...(state.recent.length ? [
+    el("h1", {}, "Recent rosters"),
+    el("ul", {}, state.recent.map((r) => el("li", {},
+      el("button", { type: "button", class: "link", title: r.path, onclick: () => openRoster(r.path) }, r.name),
+      el("span", {}, r.folder)))),
+  ] : ["Open a roster .db file to start."]), el("h1", {}, "Game files"), gameFolders());
+}
+
+// ── The person's own game ──────────────────────────────────────────────────
+
+const FOLDERS = { mod: "Your mod files", original: "Original game files" };
+
+/** Fields for the folders with the mod and the original game. `changed` runs when one of them did. */
+function gameFolders(changed = () => {}) {
+  const node = el("div", { class: "folders" });
+  let wrong = null; // a folder that was refused
+  const draw = () => node.replaceChildren(
+    el("p", {}, "Player cards, equipment and league names come from your mod, and from the original game where your mod has none. "
+      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that a mask you import is saved in your mod."),
+    ...state.folders.map(({ kind, path, problem, found }) => {
+      if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
+      const input = el("input", { type: "text", id: `folder-${kind}`, spellcheck: "false", placeholder: "No folder chosen",
+        onchange: () => choose(kind, input.value) });
+      input.value = path;
+      return el("div", { class: "folder" },
+        el("label", { for: input.id }, FOLDERS[kind]), input,
+        el("button", { type: "button", onclick: () => choose(kind) }, "Choose…"),
+        path && el("button", { type: "button", onclick: () => choose(kind, "") }, "Clear"),
+        problem ? el("p", { class: "warn" }, problem) : found && el("p", { class: "quiet" }, foundText(found)));
+    }));
+  const choose = async (kind, path) => {
+    wrong = null;
+    try {
+      const answer = await api(`/api/folder/${kind}`, path === undefined ? {} : { path });
+      state.folders = answer.folders;
+      if (answer.chosen) await changed();
+    } catch (error) {
+      wrong = { kind, path, message: error.message };
+    }
+    draw();
+  };
+  draw();
+  return node;
+}
+
+function foundText({ cards, gear, names }) {
+  const parts = [[cards, "player card"], [gear, "equipment texture"]]
+    .filter(([n]) => n).map(([n, what]) => `${number(n)} ${what}${n === 1 ? "" : "s"}`);
+  if (names) parts.push("league names");
+  return parts.length ? `Found ${new Intl.ListFormat("en").format(parts)}.` : "No player cards, equipment or league names here.";
+}
+
+/** The same folders while a roster is open. */
+async function changeFolders() {
+  await queue;
+  await dialog("Game files", gameFolders(() => reloadLists()), [{ label: "Done", main: true, give: () => true }], { wide: true, only: true });
+}
+$("game-files").addEventListener("click", changeFolders);
+
+/** Gets the lists again, and shows one player, team or arena: the one on screen, or a player that was just added. */
+async function reloadLists(name = current, id = views[name]?.row?.item.id) {
+  const [index, lists] = await Promise.all([api("/api/index"), api("/api/schema")]);
+  db = prepare(index);
+  schema = lists;
+  sheet = null;
+  const tab = views[name]?.tab;
+  views = {};
+  const item = db[SECTIONS[name].one].get(id);
+  if (!item) return showSection(name);
+  goTo(name, item);
+  if (tab) { views[name].tab = tab; showDetail(); }
+}
+
+let opening = false;
+
+async function openRoster(path, discard = false) {
+  if (opening) return;
+  opening = true;
+  $("open").disabled = true;
+  showProblem(null);
+  let ask = false;
+  try {
+    await queue;
+    const result = path ? await api("/api/open", { path, discard }) : await api("/api/pick", { discard });
+    state = result;
+    if (result.opened) await loadRoster();
+  } catch (error) {
+    if (error.confirm) ask = true;
+    else showProblem(error);
+  } finally {
+    opening = false;
+    $("open").disabled = false;
+  }
+  if (!ask) return;
+  const answer = await dialog("Save your changes first?", el("p", {}, `There are unsaved changes in ${state.unsaved.join(" and ")}.`), [
+    { label: "Save", main: true, give: () => "save" },
+    { label: "Don't save", give: () => "discard" },
+  ]);
+  if (answer === "discard" || (answer === "save" && await save())) await openRoster(path, true);
+}
+
+/** Saves everything that changed. Returns whether it worked. */
+async function save(force = false) {
+  document.activeElement?.blur(); // finishes the value being typed
+  await queue;
+  if (!state.unsaved.length) return true;
+  const names = state.unsaved.join(" and ");
+  try {
+    const result = await api("/api/save", { force });
+    setUnsaved(result.unsaved);
+    showProblem(null);
+    note(`Saved ${names}.`);
+    return true;
+  } catch (error) {
+    if (!error.confirm) { showProblem(error); return false; }
+    const go = await dialog("Save over the newer file?", el("p", {}, `${error.message} Saving now replaces those changes.`),
+      [{ label: "Save anyway", give: () => true }]);
+    return go ? save(true) : false;
+  }
+}
+
+async function saveAs() {
+  document.activeElement?.blur();
+  await queue;
+  try {
+    const result = await api("/api/save-as", {});
+    if (!result.saved) return;
+    Object.assign(state, result);
+    setUnsaved(result.unsaved);
+    $("file").textContent = state.file.path;
+    document.title = `${state.file.name} - ${APP_NAME}`;
+    note(`Saved ${state.file.name}.`);
+  } catch (error) {
+    showProblem(error);
+  }
+}
+
+$("save").addEventListener("click", () => save());
+$("save-as").addEventListener("click", saveAs);
+window.addEventListener("beforeunload", (e) => { if (state.unsaved.length) e.preventDefault(); });
+$("open").addEventListener("click", () => openRoster());
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (document.querySelector("dialog[open]")) {
+    if ("os".includes(e.key)) e.preventDefault();
+  } else if (e.key === "s") {
+    e.preventDefault();
+    if (db) save();
+  } else if (e.key === "o") {
+    e.preventDefault();
+    openRoster();
+  } else if (e.key === "f" && db) {
+    e.preventDefault();
+    $("filters").querySelector("input").select();
+  }
+});
+
+(async () => {
+  try {
+    state = await api("/api/state");
+    await loadRoster();
+  } catch (error) {
+    showProblem(error);
+  }
+})();
