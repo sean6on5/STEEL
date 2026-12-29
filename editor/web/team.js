@@ -103,6 +103,7 @@ function teamData(t) {
     live(page, () => logo.replaceChildren(pictureOf("logo", valueOf(page, "art")) || ""));
     return [
       logo,
+      artBox(page, "logo", String(valueOf(page, "art")), "Logo textures"),
       fieldsOf(page, ["name", "abbr", "city", ["Arena", arena], ["Color 1", color(0)], ["Color 2", color(1)]].map((entry) => typeof entry === "string" ? line(entry) : entry)),
       teamTexts(page, t),
       box("League", fieldsOf(page, ["league", "group", "conference", "division", "rival1", "rival2", "affiliate"].map(line)), control(page, "active")),
@@ -169,7 +170,64 @@ function jerseyRow(page, t, j, i, count, stores, isStorage) {
       el("div", { class: "jersey-fields" }, ["called", "cut", "art", "variant"].map(labeled)),
       el("div", { class: "row-buttons" }, ["default", "light", "helmetLogo", "helmetNumbers", "laces", "locked"].map(made)),
       missing && el("p", { class: "quiet" }, "Your game files have no menu picture for these numbers, so check the art ID and variant."),
-      j.called === OWN_NAME && ownName(page, j)));
+      j.called === OWN_NAME && ownName(page, j),
+      artBox(page, "uniform", jerseyKey(j), "Textures")));
+}
+
+// ── Textures ───────────────────────────────────────────────────────────────
+
+const openArt = new Set(); // which boxes of textures are open, as "uniform/1_0_0"
+const FORMATS = { BGRA: "32-bit" };
+
+/** The textures of a logo or uniform, with buttons to replace each with a .dds. They're only read once it's opened. */
+function artBox(page, what, numbers, title) {
+  const id = `${what}/${numbers}`;
+  const inside = el("div", { class: "art-box" });
+  const fill = async () => {
+    try {
+      const { slots } = await api(`/api/art/${id}`);
+      const tiles = (more) => el("div", { class: "art-tiles" }, slots.filter((s) => s.more === more).map((s) => artTile(page, id, numbers, s, fill)));
+      const more = slots.some((s) => s.more) && el("details", { open: openArt.has(`${id}/more`), ontoggle: (event) => remember(`${id}/more`, event.target.open) }, el("summary", {}, "More textures"), tiles(true));
+      inside.replaceChildren(tiles(false), more || "");
+    } catch (error) {
+      showProblem(error);
+    }
+  };
+  const remember = (key, open) => { if (open) openArt.add(key); else openArt.delete(key); };
+  const node = el("details", { class: "art", open: openArt.has(id), ontoggle: () => { remember(id, node.open); if (node.open && !inside.firstChild) fill(); } },
+    el("summary", { "data-focus": `art:${id}` }, title), inside);
+  return node;
+}
+
+function artTile(page, id, numbers, slot, refill) {
+  const run = async (way) => {
+    buttons.forEach((button) => { button.disabled = true; });
+    note("");
+    try {
+      const answer = await api(`/api/art/${way}/${slot.key}/${numbers}`, {});
+      showProblem(null);
+      if (answer.done && way === "export") note(`Exported ${answer.file}.`);
+      if (answer.done && way === "import") {
+        schema = await api("/api/schema"); // a new file can be the first picture of a jersey or logo
+        pictureRound++;
+        note(answer.madeFrom ? `Added ${answer.file} to your mod folder. Anything else in that file is a copy of ${answer.madeFrom}, so import those textures too.`
+          : `${answer.replaced ? "Replaced" : "Added"} ${answer.file} in your mod folder.`);
+        if (teamSheet === page) return page.build();
+      }
+    } catch (error) {
+      showProblem(error);
+    }
+    refill();
+  };
+  const buttons = [["import", "Import DDS…", slot.importable], ["export", "Export", slot.from]].map(([way, label, on]) =>
+    el("button", { type: "button", disabled: !on, "aria-label": `${label} ${slot.title}`, "data-focus": `art:${id}:${slot.key}:${way}`, onclick: () => run(way) }, label));
+  const where = { mod: "Your mod", original: "Original game" }[slot.from] || "Not in your game files";
+  return el("div", { class: "art-tile" },
+    el("div", { class: "art-picture" }, slot.from && el("img", { src: `/picture/${slot.key}/${numbers}?${pictureRound}`, alt: "", loading: "lazy" })),
+    el("strong", {}, slot.title),
+    el("span", { class: "quiet" }, slot.from ? `${slot.width} × ${slot.height}, ${FORMATS[slot.kind] || slot.kind}` : slot.file),
+    el("span", { class: "quiet" }, where),
+    el("div", { class: "row-buttons" }, buttons));
 }
 
 /** The name of a jersey in the language file. */
