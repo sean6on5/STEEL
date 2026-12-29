@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, career_tool, dxt, fhm_import, gear, images, masks, models, teamart
+from . import APP_NAME, arena_data, arenas, career_tool, dxt, fhm_import, gear, images, masks, models, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -26,6 +26,7 @@ from .roster import Roster, RosterError
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
+    "/arenas.js": ("arenas.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
@@ -366,6 +367,44 @@ class Editor:
             raise EditError(f"Your game files have no texture for mask style {style}, paint {paint}.")
         return self.export_dds(masks.to_dds(found[0]), f"goaliehelmet_{style}_{paint}_cm.dds")
 
+    # ── Arenas ─────────────────────────────────────────────────────────────
+
+    def arena(self, arena):
+        """Everything on an arena's Arena Data tab."""
+        values = self.open_roster().arena_data.data(arena)
+        return {"values": values, "files": arena_data.files(self.game, values), "ready": bool(self.game)}
+
+    def edit_arena(self, arena, changes):
+        roster = self.open_roster()
+        roster.arena_data.edit(arena, changes)
+        return {**self.arena(arena), "arena": next(a for a in roster.arenas if a["id"] == arena)}
+
+    def arena_textures(self, arena):
+        with self.lock:
+            self.read_game()  # files may have been added since
+            return arenas.page(self.open_roster(), self.game, arena)
+
+    def arena_picture(self, kind, number, index):
+        """(a function that draws it, stamp), or None."""
+        game = self.game
+        stamp = arenas.look(game, kind, number) if kind in arenas.FILES else None
+        return ((lambda: arenas.png(game, kind, number, index)), stamp) if stamp else None
+
+    def import_arena(self, kind, number, index):
+        """Asks for a .dds and puts it in the mod as an arena texture. No index makes a new file."""
+        written = self.import_dds(f"Choose the DDS for: {arenas.FILES[kind][1]} {number}",
+                                  lambda data: arenas.put(self.game, kind, number, index, data))
+        if not written:
+            return {"done": False}
+        path, replaced, about = written
+        return {"done": True, "file": os.path.basename(path), "replaced": replaced, "note": about}
+
+    def export_arena(self, kind, number, index):
+        """Saves an arena texture as a .dds, where the person wants it."""
+        self.read_game()
+        name, texture = arenas.export(self.game, kind, number, index)
+        return self.export_dds(masks.to_dds(texture), name)
+
     def open_roster(self):
         if not self.roster:
             raise EditError("No roster is open.")
@@ -595,8 +634,11 @@ def make_server(editor, port=0):
                 self._error(404, "Not found.")
 
         def _picture(self, parts):
+            arena = re.fullmatch(r"arena/([a-z]+)/([0-9]{1,9})/([0-9]{1,9})", "/".join(parts))
             m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
-            if m and m[1] in teamart.ALL:
+            if arena:
+                found = editor.arena_picture(arena[1], int(arena[2]), int(arena[3]))
+            elif m and m[1] in teamart.ALL:
                 try:
                     found = editor.art_picture(m[1], [int(n) for n in m.groups()[1:] if n])
                 except LookupError:
@@ -665,6 +707,10 @@ def make_server(editor, port=0):
                 case ["loc"]:
                     with editor.lock:
                         return editor.texts()
+                case ["arena", arena]:
+                    return editor.arena_textures(int(arena))
+                case ["arena", arena, "data"]:
+                    return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
                 case ["jerseys"]:
@@ -710,6 +756,10 @@ def make_server(editor, port=0):
                     return {"saved": editor.save_as(), **editor.state()}
                 case ["mask", ("import" | "export") as way, style, paint] if style.isdecimal() and paint.isdecimal():
                     return (editor.import_mask if way == "import" else editor.export_mask)(int(style), int(paint))
+                case ["arena", ("import" | "export") as way, kind, number, index] if kind in arenas.FILES:
+                    if way == "export":
+                        return editor.export_arena(kind, int(number), int(index))
+                    return editor.import_arena(kind, int(number), None if index == "new" else int(index))
                 case ["art", ("import" | "export") as way, key, numbers] if re.fullmatch(NUMBERS, numbers):
                     work = editor.import_art if way == "import" else editor.export_art
                     return work(key, [int(n) for n in numbers.split("_")])
@@ -725,6 +775,8 @@ def make_server(editor, port=0):
                         answer = editor.open_roster().set_member(int(team), int(number), body)
                     case ["team", team, *what]:
                         answer = editor.edit_team(int(team), what, body)
+                    case ["arena", arena]:
+                        answer = editor.edit_arena(int(arena), body["changes"])
                     case ["loc"]:
                         answer = editor.edit_texts(body["changes"])
                     case ["transactions"]:

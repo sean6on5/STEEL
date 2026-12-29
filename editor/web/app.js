@@ -247,7 +247,7 @@ const SECTIONS = {
     ],
     filters: () => [],
     matches: () => true,
-    tabs: { "Arena Data": arenaData },
+    tabs: { "Arena Data": arenaData, Textures: arenaTextures },
   },
   loc: LANGUAGE_SECTION,
 };
@@ -373,8 +373,6 @@ function goTo(name, item) {
 
 // ── Detail tabs ────────────────────────────────────────────────────────────
 
-const form = (pairs) => el("dl", { class: "form" }, pairs.map(([label, value]) =>
-  [el("dt", {}, label), el("dd", {}, value === null || value === undefined ? "" : value)]));
 const page = (...children) => el("div", { class: "page" }, children);
 const linkTo = (section, item) => el("button", { type: "button", class: "link", onclick: () => goTo(section, item) }, item.name);
 
@@ -452,18 +450,6 @@ function teamRoster(t) {
   list.setRows(rows);
   if (rows.length) summarize();
   return el("div", { class: "page table" }, rows.length ? summary : null, list.node);
-}
-
-function arenaData(a) {
-  const teams = db.arenaTeams.get(a.id) || [];
-  return page(form([
-    ["Arena Name", a.name],
-    ["Capacity", number(a.capacity)],
-    ["City", a.city],
-    ["Attendance", `${a.attendance}%`],
-    ["Arena ID", String(a.id)],
-    ["Home Teams", teams.length ? teams.map((t) => el("div", {}, linkTo("teams", t))) : "None"],
-  ]));
 }
 
 // ── Opening a roster ───────────────────────────────────────────────────────

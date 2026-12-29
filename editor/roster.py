@@ -7,6 +7,7 @@ from datetime import date
 from . import fields as f
 from . import gear, lines, models
 from . import player_form as form
+from .arena_data import ArenaData
 from .dbfile import DbFile
 from .gamefiles import GEAR_KEYS
 from .overall import estimate
@@ -108,6 +109,7 @@ class Roster:
         self.players, self.empty_slots = self._read_players()
         self.transactions = Transactions(self)
         self.team_data = Teams(self)
+        self.arena_data = ArenaData(self)
 
     def _records(self, table):
         return self.db.get_table(table).records
@@ -297,6 +299,7 @@ class Roster:
             "slots": {("goalie" if goalie else "skater"): len(self._slots(goalie)) for goalie in (False, True)},
             "lines": lines.layout(self._line_codes()),
             "team": self.team_data.schema(league_names),
+            "arena": self.arena_data.schema(),
         }
 
     def _team_lists(self):
@@ -571,6 +574,10 @@ class Roster:
         self._free_agents = {lookup.get(r.get_int("XSWT")) for r in self._records(f.FREE_AGENTS)}
         self.players = [self._player(p["id"]) if p["id"] in pids else p for p in self.players]
         self.memberships = self._read_memberships()
+
+    def renewed_arenas(self):
+        """Brings the list up to date after an arena was edited."""
+        self.arenas = self._read_arenas()
 
     def renewed_teams(self):
         """Brings the lists up to date after a team was edited."""

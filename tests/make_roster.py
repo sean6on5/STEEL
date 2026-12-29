@@ -25,7 +25,7 @@ LAYOUT = {
     f.TEAMS: ["vfEq", "YmkJ", "QNTI", "xsnn", "xMjj", "iIBl", "buDa", "ZXmA", "Mqej", "EUWQ", "XLfd",
               "iCHm", "qEvF", "lOnr", "rbPR", "erSL", "SqVn", "CsxT", "RREB", "OwTu", "CGMK", "kKYN", *(code for codes in f.TEAM_MASKS.values() for code in codes)],
     f.JERSEYS: ["mCXg", "tYnx", "cVLR", "GDQL", "FccT", "ddOX", "UuZg", "Ughr", "yFSM", "JpWa", "aEfN", "tWcJ", "vInP"],
-    f.ARENAS: ["vfEq", "bAFc", "bhQD", "wCAJ", "TiNo"],
+    f.ARENAS: ["vfEq", "bAFc", "bhQD", "wCAJ", "TiNo", "hDRl", "bEYE", "dxQr", "TeAh", "KFqt", "nyDr", "rgEi", "ZGZN", "UAEa", "ouSN", "psTs", "KRxJ", "ClpB"],
 }
 
 
@@ -117,7 +117,7 @@ def write_roster(path, skip=()):
             {"mCXg": 0, "tYnx": 0, "cVLR": 1, "GDQL": 11, "yFSM": 1, "JpWa": 1},
             {"mCXg": 0, "tYnx": 2, "GDQL": 11, "FccT": 4, "ddOX": 4, "UuZg": 6},
             {"mCXg": 1, "cVLR": 1, "GDQL": 400, "yFSM": 1}],
-        f.ARENAS: [{"vfEq": 7, "bAFc": "Northlands Coliseum", "bhQD": "Edmonton, AB", "wCAJ": 17100, "TiNo": 100}],
+        f.ARENAS: [{"vfEq": 7, "bAFc": "Northlands Coliseum", "bhQD": "Edmonton, AB", "wCAJ": 17100, "TiNo": 100, "hDRl": 3, "bEYE": 11, "nyDr": 3, "KRxJ": 5}],
     }
     tables = {name: _table(codes, rows[name], 2 if name == f.JERSEYS else 0) for name, codes in LAYOUT.items() if name not in skip}
     return _write(path, tables, tail=b"\xdb" * 4)

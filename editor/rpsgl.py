@@ -148,29 +148,25 @@ def picture(data, index, widest=None):
     return levels[0]
 
 
-def _levels(new):
-    """The bytes of a picture and of each smaller copy. Raises ImageError, with a message for the person, if the game
-    can't use it."""
+def _levels(new, enough=None):
+    """The bytes of a picture and of each smaller copy. `enough` is how many sizes will do, if not all. Raises
+    ImageError, with a message for the person, if the game can't use it."""
     if new.kind not in BLOCKS:
         raise ImageError(f"That DDS is uncompressed. {SHAPE}")
     if any(side < 4 or side > LARGEST or side & side - 1 for side in (new.width, new.height)):
         raise ImageError(f"That DDS is {new.width} × {new.height}. {SHAPE}")
     levels, wanted = [level.pixels for level in (new, *new.copies)], max(new.width, new.height).bit_length()
     # The copies below 4 by 4 are one block each. Some programs leave them out.
-    if len(levels) < wanted - 2:
+    if enough:
+        wanted = min(wanted, enough)  # some files leave out the smallest, or have only one
+    if len(levels) < wanted and len(levels[-1]) > BLOCKS[new.kind]:
         raise ImageError(f"That DDS has {'only some of its' if new.copies else 'no'} mipmaps. {SHAPE}")
-    return levels + [levels[-1][-BLOCKS[new.kind]:]] * (wanted - len(levels))
+    return (levels + [levels[-1]] * (wanted - len(levels)))[:wanted]
 
 
 def _describe(out, at, new, copies):
     struct.pack_into(">II", out, at + 0x20, CODES[new.kind], CODES[new.kind])
     struct.pack_into(">HHB", out, at + 0x30, new.width, new.height, copies)
-
-
-def replace(data, index, new):
-    """The file with another picture for one texture, of any size and format. Nothing else in it changes."""
-    kind = _checked(_find)(data, index)[3][0]
-    return _replace(data, index, new, _plain_levels(new) if kind == "BGRA" else _levels(new))
 
 
 def _plain_levels(new):
@@ -184,12 +180,13 @@ def _plain_levels(new):
 
 
 @_checked
-def _replace(data, index, new, levels):
+def replace(data, index, new):
+    """The file with another picture for one texture, of any size and format. Nothing else in it changes."""
     parts, texture, pixels, (kind, width, height, copies) = _find(data, index)
     if kind is None:
         raise ImageError("unknown format")
-    if (width, height) == (new.width, new.height):
-        levels = levels[:copies]  # some files leave out the smallest
+    enough = copies if (width, height) == (new.width, new.height) else None
+    levels = _plain_levels(new)[:enough] if kind == "BGRA" else _levels(new, enough)
     fresh = b"".join(levels)
     old = parts[pixels]
     table, = struct.unpack_from(">I", data, 0x30)
