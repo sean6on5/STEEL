@@ -144,12 +144,13 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - `editor/rpsgl.py` reads and changes the files. A building has about 40 textures and its 3D model in one file. The labels come from the names of the model's materials.
 
 **Power rings (PS3).** The Power Ring tab of an arena makes the animated light boards around the stands. It comes from the Power Ring Maker, and shows each ring as it is now above the new one.
-- A ring is seven animations: goal, power play, win, go team, make noise, logo and big logo. Each can have its own text, background, size, colors and one of 14 animations. The name, colors and logo start as those of the home team.
+- A ring is seven animations: goal, power play, win, go team, make noise, logo and big logo. Each can have its own text, background, size, colors and one of 19 animations. The name, colors and logo start as those of the home team.
 - Save to mod folder writes `powerring_[number]_[0-6].rpsgl` in `rendering/effects`, and beside each the `powerring_lighting` file with the light it throws on the arena. Untick Make a new one to leave one as it is. The first time a file is replaced, the old one is kept as a `.bak`.
 - Arenas with the same Power Ring number share a ring. Give this arena its own changes the number to the home team's art ID, or to an unused one if that is taken. The number is part of the roster, so save that too.
 - Make for other arenas uses the same text and animations for other arenas, in their own teams' names, colors and logos.
 - Import DDS and Export DDS work on one animation: a 256 × 1024 picture with 32 frames of 256 × 32, one below the other. The light is worked out from it.
 - The settings are kept in the `power rings` folder beside the editor's own settings, so a ring can be changed later. The preview's speed is a guess.
+- The animations under Old scoreboard are for boards without video: words that pop up one by one (LET'S, LET'S GO, LET'S GO BLUES!), one word at a time, or text that sits still and flashes, pulses or switches between two colors. Changes to is the second color. Old scoreboard mix under All animations sets one for each of the seven.
 - To add a font, put its `.ttf`, `.otf` or `.woff2` file in a `ring fonts` folder beside `STEEL.py` and open the tab again. It shows up in the Font list by its own name. The fonts are not part of this repository, so check their licenses before you share them. Arena (like the original) stays the closest to the original rings.
 - `editor/rings.py` writes the files, and `editor/web/ringart.js` draws them. The fonts in `editor/web/fonts` are under the SIL Open Font License.
 

@@ -157,7 +157,9 @@ function arenaRing(a) {
   };
 
   const picker = (list, value, label, change) => {
-    const input = el("select", { "aria-label": label, onchange: () => change(input.value) }, list.map(([key, name]) => el("option", { value: key }, name)));
+    const input = el("select", { "aria-label": label, onchange: () => change(input.value) }, list.map(function option([key, name]) {
+      return Array.isArray(name) ? el("optgroup", { label: key }, name.map(option)) : el("option", { value: key }, name);
+    }));
     input.value = value;
     return input;
   };
@@ -238,7 +240,7 @@ function arenaRing(a) {
       const frames = await RingArt.render(design, ring);
       if (mine === round) fill(fresh, frames);
     };
-    redraws.push(draw);
+    redraws.push(() => { sync(); draw(); });
 
     const now = el("div", { class: "ring-strip" }, el("span", {}, "Now"));
     if (about.from) {
@@ -251,7 +253,13 @@ function arenaRing(a) {
     const speed = picker([[1, "Normal"], [2, "Fast"], [4, "Very fast"]], ring.speed, "Speed", (value) => { ring.speed = Number(value); draw(); });
     const text = el("input", { type: "text", maxlength: 80, oninput: () => { ring.text = text.value; draw(); } });
     text.value = ring.text;
-    const sync = () => { speed.disabled = !/scroll|flash|pulse|wave/.test(ring.anim); };
+    const secondColor = el("input", { type: "color", class: "team-color", oninput: () => { ring.second = secondColor.value; draw(); } });
+    secondColor.value = ring.second || "#ffd23c";
+    const second = labelled("Changes to", secondColor);
+    const sync = () => { speed.disabled = !/scroll|flash|pulse|wave|swap/.test(ring.anim);
+      const two = RingArt.TWO_COLORS.includes(ring.anim);
+      second.hidden = !two;
+      if (two && !ring.second) secondColor.value = RingArt.second({ ...design.colors, ...ring.own }); };
     sync();
     const size = el("input", { type: "range", min: 50, max: 250, step: 5, oninput: () => { ring.size = size.valueAsNumber; draw(); } });
     size.value = ring.size;
@@ -263,7 +271,7 @@ function arenaRing(a) {
       el("div", { class: "ring-row" }, labelled("Text", text),
         labelled("Show", picker(RingArt.SHOWS, ring.show, "Show", (value) => { ring.show = value; draw(); })),
         labelled("Animation", picker(RingArt.ANIMS, ring.anim, "Animation", (value) => { ring.anim = value; sync(); draw(); })),
-        labelled("Background", picker(RingArt.BACKS, ring.back, "Background", (value) => { ring.back = value; draw(); }))),
+        labelled("Background", picker(RingArt.BACKS, ring.back, "Background", (value) => { ring.back = value; draw(); })), second),
       el("details", {}, el("summary", {}, "More options"),
         el("div", { class: "ring-row" }, labelled("Size", size), labelled("Speed", speed),
           labelled("Copies", picker([[0, "Automatic"], ...[1, 2, 3, 4].map((n) => [n, n])], ring.copies, "Copies", (value) => { ring.copies = Number(value); draw(); }))),
@@ -332,7 +340,7 @@ function arenaRing(a) {
       note(`Making the rings of ${one.arena.name}, ${at + 1} of ${chosen.length}…`);
       const theirs = ringWork.get(one.page.number) || await ringDesign(one.page);
       Object.assign(theirs, { font: design.font, cfont: design.cfont, edge: design.edge, line: design.line,
-        rings: design.rings.map((ring) => ({ ...ring, own: null })) });
+        rings: design.rings.map((ring) => ({ ...ring, own: null, second: null })) });
       await saveRings(one.page.number, theirs, picked());
       ringWork.set(one.page.number, theirs);
     }
@@ -344,9 +352,9 @@ function arenaRing(a) {
     redraws.length = 0;
     const speed = el("input", { type: "range", min: 5, max: 30, oninput: () => { ringSpeed = speed.valueAsNumber; } });
     speed.value = ringSpeed;
-    const everything = picker([["", "Choose…"], ["original", "Like the original game"], ...RingArt.ANIMS], "", "Set all animations", (value) => {
+    const everything = picker([["", "Choose…"], ["original", "Like the original game"], ["old", "Old scoreboard mix"], ...RingArt.ANIMS], "", "Set all animations", (value) => {
       const original = RingArt.originalRings();
-      if (value) design.rings.forEach((ring, i) => { ring.anim = value === "original" ? original[i].anim : value; });
+      if (value) design.rings.forEach((ring, i) => { ring.anim = { original: original[i].anim, old: RingArt.OLD_BOARD[i] }[value] || value; });
       build();
     });
     const names = page.others.length > 3 ? `${page.others.slice(0, 3).join(", ")} and ${number(page.others.length - 3)} others` : new Intl.ListFormat("en").format(page.others);

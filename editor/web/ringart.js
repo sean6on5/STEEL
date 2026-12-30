@@ -8,21 +8,39 @@ const RingArt = (() => {
     N = 32; // the size of a frame, and how many there are
   const PACKED = 174792;
   const ANIMS = [
-    ["zoom", "Zoom in and fade"],
-    ["whip", "Whip across"],
-    ["drop", "Drop in"],
-    ["build", "Word by word"],
-    ["type", "Letter by letter"],
-    ["scrollL", "Scroll left"],
-    ["scrollR", "Scroll right"],
-    ["scrollU", "Scroll up"],
-    ["scrollD", "Scroll down"],
-    ["flash", "Flash"],
-    ["pulse", "Color change"],
-    ["wave", "Wave"],
-    ["giant", "Giant pass"],
-    ["still", "Still"],
+    [
+      "Old scoreboard",
+      [
+        ["pop", "Words pop up one by one"],
+        ["popflash", "Words pop up, then flash"],
+        ["poppulse", "Words pop up, then pulse"],
+        ["single", "One word at a time"],
+        ["pulse", "Color pulse"],
+        ["swap", "Color switch"],
+        ["flash", "Flash"],
+        ["still", "Still"],
+      ],
+    ],
+    [
+      "Modern",
+      [
+        ["zoom", "Zoom in and fade"],
+        ["whip", "Whip across"],
+        ["drop", "Drop in"],
+        ["build", "Words fade in"],
+        ["type", "Letter by letter"],
+        ["scrollL", "Scroll left"],
+        ["scrollR", "Scroll right"],
+        ["scrollU", "Scroll up"],
+        ["scrollD", "Scroll down"],
+        ["wave", "Wave"],
+        ["giant", "Giant pass"],
+      ],
+    ],
   ];
+  const TWO_COLORS = ["pulse", "poppulse", "swap"]; // the ones that change to a second color
+  /** Seven that a board without video could show. */
+  const OLD_BOARD = ["popflash", "pulse", "poppulse", "pop", "single", "still", "flash"];
   const BACKS = [
     ["stripes", "Stripes"],
     ["bars", "Top and bottom bars"],
@@ -56,7 +74,7 @@ const RingArt = (() => {
       ["{TEAM}", "zoom", { show: "logo" }],
       ["{TEAM}", "giant", { show: "logo", back: "logos" }],
     ].map(([text, anim, o]) =>
-      Object.assign({ text, anim, show: "text", back: "stripes", size: 100, speed: 1, copies: 0, speakers: false, own: null }, o),
+      Object.assign({ text, anim, show: "text", back: "stripes", size: 100, speed: 1, copies: 0, speakers: false, own: null, second: null }, o),
     );
   // By number: the name on the ring, and its main, line and lower color, read from the original game's files.
   const STOCK = {
@@ -238,13 +256,13 @@ const RingArt = (() => {
           g.fillText(ch, p, by);
           // a second fill color for the color change
           let c2 = null;
-          if (r.anim === "pulse") {
+          if (TWO_COLORS.includes(r.anim)) {
             c2 = mk(c.width, c.height);
             const g2 = c2.getContext("2d");
             g2.scale(Q, Q);
             g2.font = g.font;
             g2.textBaseline = "alphabetic";
-            g2.fillStyle = pick(col);
+            g2.fillStyle = r.second || pick(col);
             g2.fillText(ch, p, by);
           }
           out.push({ c, c2, w, h: 32, p, py: 6, x: x + x0 + w / 2, a: dim ? 0.45 : 1 });
@@ -253,6 +271,11 @@ const RingArt = (() => {
         if (wi === words.length - 1) x += lean;
         if (end) dim = false;
       });
+    }
+    if (r.anim === "single") {
+      // each takes the place of the one before it, and none is dim
+      x = Math.max(...out.map((o) => o.w));
+      for (const o of out) Object.assign(o, { x: x / 2, a: 1 });
     }
     return { list: out, w: Math.max(1, x), h: Math.max(26, ...out.filter((o) => o.logo).map((o) => o.h)) };
   }
@@ -358,7 +381,7 @@ const RingArt = (() => {
       out = mk(W, H * N),
       g = out.getContext("2d", { willReadFrequently: true });
     g.imageSmoothingQuality = "high";
-    const loop = /scroll|still|flash|pulse|wave/.test(A),
+    const loop = /scroll|still|flash|pulse|wave|pop|single|swap/.test(A),
       sz = r.size / 100;
     let n = r.copies || (loop ? clamp(Math.floor(W / (P.w * sz + 22)), 1, 4) : A === "zoom" && P.w * sz < 130 ? 2 : 1);
     if (A === "giant") n = r.copies || 1;
@@ -414,7 +437,27 @@ const RingArt = (() => {
         speaker(g, 208, b(0.5));
       }
       const y = H / 2;
+      // the text with its second color over it, from 0 to 1
+      const colored = (x, m) => {
+        P.list.forEach((p) => put(p, x, y, 1, p.logo ? 1 - 0.55 * m : 1));
+        all(x, y, 1, m, "c2");
+      };
       if (A === "still") each((x) => all(x, y, 1, 1));
+      else if (A === "pop" || A === "popflash" || A === "poppulse") {
+        // blank, then a word more each time, then all of them until the end
+        const then = A === "pop" ? 0 : 16,
+          gap = Math.min(6, ((then || 24) - 2) / Math.max(1, U));
+        const upTo = Math.floor((f - 2) / gap),
+          u = then && f >= then ? (f - then) / (N - then) : 0;
+        if (A === "popflash" && f >= then && (u * 2 * spd) % 1 < 0.5) {
+          // off for a moment
+        } else if (A === "poppulse" && u) each((x) => colored(x, 0.5 - 0.5 * Math.cos(u * Math.PI * 2 * spd)));
+        else each((x) => P.list.forEach((p, i) => i <= upTo && put(p, x, y, 1, 1)));
+      } else if (A === "single") {
+        const at = (f * U) / N,
+          p = P.list[Math.floor(at)];
+        if (Math.floor(((f + 1) * U) / N) === Math.floor(at)) each((x) => put(p, x, y, 1, 1)); // blank before the next
+      } else if (A === "swap") each((x) => colored(x, Math.floor((f * 4 * spd) / N) % 2));
       else if (A === "scrollL" || A === "scrollR") {
         const d = (f / N) * step * spd * (A === "scrollL" ? -1 : 1);
         each((x) => all(x + d, y, 1, 1));
@@ -432,10 +475,7 @@ const RingArt = (() => {
         if (f % per < per * 0.6) each((x) => all(x, y, 1, 1));
       } else if (A === "pulse") {
         const m = 0.5 - 0.5 * Math.cos((f / N) * Math.PI * 2 * spd);
-        each((x) => {
-          P.list.forEach((p) => put(p, x, y, 1, p.logo ? 1 - 0.55 * m : 1));
-          all(x, y, 1, m, "c2");
-        });
+        each((x) => colored(x, m));
       } else if (A === "wave")
         each((x) =>
           P.list.forEach((p, i) => put(p, x, y + 3 * Math.sin(((f / N) * spd - (U > 1 ? i / U : 0)) * Math.PI * 2), 1, 1)),
@@ -674,5 +714,5 @@ const RingArt = (() => {
     }
     return f;
   }
-  return { W, H, N, ANIMS, BACKS, SHOWS, FONTS, STOCK, originalRings, trim, render, pack };
+  return { W, H, N, ANIMS, TWO_COLORS, OLD_BOARD, second: pick, BACKS, SHOWS, FONTS, STOCK, originalRings, trim, render, pack };
 })();
