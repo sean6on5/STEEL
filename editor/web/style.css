@@ -411,3 +411,33 @@ dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 
 .map-numbers label { display: grid; gap: 2px; }
 .map-numbers :is(input, select) { width: 100%; }
 @media (max-width: 760px) { .map-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; overflow: auto; } }
+
+/* Fonts of power rings: SIL Open Font License 1.1, from Fontsource */
+@font-face { font-family: "Source Sans 3"; font-weight: 800; src: url("/fonts/source-sans-3-latin-800-normal.woff2"); }
+@font-face { font-family: "Anton"; font-weight: 400; src: url("/fonts/anton-latin-400-normal.woff2"); }
+@font-face { font-family: "Oswald"; font-weight: 700; src: url("/fonts/oswald-latin-700-normal.woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 800; src: url("/fonts/saira-condensed-latin-800-normal.woff2"); }
+@font-face { font-family: "Russo One"; font-weight: 400; src: url("/fonts/russo-one-latin-400-normal.woff2"); }
+@font-face { font-family: "Graduate"; font-weight: 400; src: url("/fonts/graduate-latin-400-normal.woff2"); }
+@font-face { font-family: "Press Start 2P"; font-weight: 400; src: url("/fonts/press-start-2p-latin-400-normal.woff2"); }
+.ring-team { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; }
+.ring-team .row-buttons { margin-top: 8px; }
+.ring-logo {
+  display: grid; place-items: center; height: 150px; padding: 8px; border: 1px dashed var(--edge);
+  background: repeating-conic-gradient(#8a8a8a 0 25%, #a2a2a2 0 50%) 0 0 / 16px 16px;
+}
+.ring-logo.over { border: 1px solid var(--select-edge); }
+.ring-logo canvas { max-width: 100%; max-height: 132px; }
+.ring-logo span { padding: 2px 8px; background: var(--panel); }
+.ring-field { display: grid; gap: 2px; }
+.ring-field > span, .ring-strip > span { color: var(--quiet); font-size: 12px; }
+.ring-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px 12px; }
+.ring-row :is(input, select) { width: 100%; }
+.ring-colors { display: flex; flex-wrap: wrap; gap: 12px; }
+.ring-options { display: grid; gap: 10px; align-content: start; }
+.ring-options details > * + * { margin-top: 8px; }
+.ring-strip { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; margin: 8px 0; }
+.ring-strip canvas { display: block; width: 100%; aspect-ratio: 16; background: #000; }
+.ring-bar .ring-field { grid-auto-flow: column; align-items: center; gap: 6px; }
+.ring-arenas { display: grid; gap: 4px; max-height: 50vh; overflow: auto; }
+@media (max-width: 1000px) { .ring-team { grid-template-columns: minmax(0, 1fr); } }
