@@ -23,6 +23,7 @@ from .fhm import PREPARED, Library, fold, nhl_only
 from .gamefiles import KINDS, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
+from .teamcopy import Copier
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
@@ -32,6 +33,7 @@ STATIC = {
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/loc.js": ("loc.js", "text/javascript; charset=utf-8"),
+    "/teamcopy.js": ("teamcopy.js", "text/javascript; charset=utf-8"),
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
@@ -254,12 +256,14 @@ class Editor:
 
     def edit_team(self, team, what, body):
         roster = self.open_roster()
-        teams = roster.team_data
+        teams, more = roster.team_data, {}
         match what:
             case []:
                 teams.edit(team, body["changes"])
             case ["loc"]:
                 self.edit_texts(body["changes"])
+            case ["look"]:
+                more = {"copied": self.copy_look(team, body["from"], bool(body.get("keep")), body["items"])}
             case ["jersey"]:
                 teams.add_jersey(team, body["cut"], body["art"], body["variant"])
             case ["jersey", row]:
@@ -277,7 +281,7 @@ class Editor:
             case _:
                 raise LookupError
         return {**self.team(team), "team": next(t for t in roster.teams if t["id"] == team),
-                "leagues": roster.named_leagues(self.league_names)}
+                "leagues": roster.named_leagues(self.league_names), **more}
 
     def texture(self, kind, number):
         return (self.game.texture(kind, int(number)) if number.isdecimal() else None) or gear.texture(kind, number)
@@ -353,6 +357,19 @@ class Editor:
             finally:
                 self.read_game()
         return {"done": True, "file": os.path.basename(path), "replaced": replaced}
+
+    def team_look(self, team, source, keep):
+        """What there is to copy from another team."""
+        with self.lock:
+            self.read_game()  # files may have been added since
+            return {"groups": Copier(self.open_roster(), self.game, source, team, keep).plan()}
+
+    def copy_look(self, team, source, keep, items):
+        self.read_game()
+        try:
+            return Copier(self.open_roster(), self.game, source, team, keep).copy(items)
+        finally:
+            self.read_game()
 
     def art_picture(self, key, numbers):
         game = self.game
@@ -704,6 +721,8 @@ def make_server(editor, port=0):
                     return editor.open_roster().transactions.state()
                 case ["team", team]:
                     return editor.team(int(team))
+                case ["team", team, "look", source]:
+                    return editor.team_look(int(team), int(source), query.get("keep") == "1")
                 case ["loc"]:
                     with editor.lock:
                         return editor.texts()

@@ -71,6 +71,18 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Team data.** The Team Data tab of a team changes its names, arena, colors, league, rivals and the numbers the game uses for its art, audio, tunnel and spotlight.
 - The game's menus take the names of teams from the language file, by the art abbreviation. Those are in their own box there. Match to the team name fills them in from the name, city and abbreviation, after showing you what changes.
 
+**Copy the look of another team.** The button on the Team Data tab copies logos, jerseys, equipment colors, mask paints and arena art from another team. You tick what to copy, and the window says what each part replaces.
+- Files are copied to this team's own numbers in your mod folder, so changing them later leaves the other team as it is. The first time a file is replaced, the old one is kept as a `.bak`.
+- If other teams or arenas use the same art ID, this one first gets an unused number, and they stay as they are.
+- A jersey keeps its variant number, and replaces this team's jersey with that number unless you choose to keep them all. Numbers of other teams' jerseys, stored jerseys and any other files in your mod are never reused. If a copied jersey was the default Home or Away, it becomes this team's default too.
+- The tunnel, spotlight, center line, bounce map, power ring and puck only get the other team's number, so both use the same file.
+- Ticking the building also ticks what belongs with it. Each is a line of its own, so it can be copied alone if an earlier copy missed it, and the window says so if your game files don't have it:
+  - Crowd data is where the fans sit, in `rendering/crowddata/crowd_[number].cwd` and `.dat`. The game needs both.
+  - Enviro is the arena's reflections on helmets, in `rendering/enviro/helmet_[number].rpsgl`. The number in the texture's name inside the file is changed too.
+  - Jumbotron is the scoreboard screens, in `rendering/jumbotron/texlib_[number].rpsgl`. The number in the name of every screen inside the file is changed too.
+- Ads on the boards are part of the building, so change them afterwards on the arena's Textures tab.
+- Files are written right away. The rest is part of the roster, so save to keep it.
+
 **Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
 - Import DDS… puts a `.dds` in your mod folder. If your mod has that file, only that texture in it is replaced, and the first time the old file is kept beside it as a `.bak`. If not, your mod gets a copy of the original game's file with the new texture in it. The original game's files are never changed.
 - Logos and menu pictures have to keep their size. They can be 32-bit, 24-bit or DXT, and are stored as 32-bit.

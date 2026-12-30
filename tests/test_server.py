@@ -111,6 +111,20 @@ class ServerTest(unittest.TestCase):
             ("/api/team/0/jersey/x", {"changes": {}}), ("/api/team/0/gear/pads", {}), ("/api/team/0/jersey/1/fold", {}))],
             [422, 400, 422, 400, 422, 404])
 
+    def test_copy_a_teams_look(self):
+        mod = self.folder / "mod"
+        (mod / "fe").mkdir(parents=True)
+        self.post("/api/open", {"path": self.roster})
+        self.post("/api/folder/mod", {"path": str(mod)})
+        groups = self.json("GET", "/api/team/1/look/0?keep=1")[1]["groups"]
+        self.assertTrue(next(item for group in groups for item in group["items"] if item["key"] == "colors")["on"])
+        status, answer = self.post("/api/team/1/look", {"from": 0, "keep": True, "items": ["colors"]})
+        self.assertEqual((status, answer["values"]["color:0"], answer["copied"], answer["unsaved"]),
+                         (200, "#ff6603", {"files": 0, "replaced": 0, "notes": []}, ["Roster.db"]))
+        self.assertEqual(self.post("/api/team/1/look", {"from": 0, "items": ["banner"]})[0], 422)
+        self.assertEqual(self.post("/api/team/1/look", {"items": ["colors"]})[0], 400)
+        self.assertEqual(self.json("GET", "/api/team/1/look/1")[0], 422)
+
     def test_team_players(self):
         self.post("/api/open", {"path": self.roster})
         status, answer = self.post("/api/team/0/player/100", {"number": 12, "captaincy": "A"})

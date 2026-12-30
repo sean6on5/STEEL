@@ -103,6 +103,7 @@ function teamData(t) {
     live(page, () => logo.replaceChildren(pictureOf("logo", valueOf(page, "art")) || ""));
     return [
       logo,
+      el("div", { class: "row-buttons" }, el("button", { type: "button", "data-focus": "copy-look", onclick: () => copyLook(page, t) }, "Copy the look of another team…")),
       artBox(page, "logo", String(valueOf(page, "art")), "Logo textures"),
       fieldsOf(page, ["name", "abbr", "city", ["Arena", arena], ["Color 1", color(0)], ["Color 2", color(1)]].map((entry) => typeof entry === "string" ? line(entry) : entry)),
       teamTexts(page, t),
