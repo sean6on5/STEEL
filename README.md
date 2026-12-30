@@ -42,3 +42,34 @@ I’d love to add in Goalie Pad editing, and possibly Texture Importing so you c
 - DPyro on Operation Sports for sharing an NHL 14 XML to allow mapping and easy editing of these attributes.
 Generous open source contributors who made this tool’s dependencies, such as Tkinter and Pillow.
 Countless other modders who surely contributed in some way, I just didn’t directly use their work for this.
+
+
+## New editor (in progress)
+
+An all-in-one editor for players, teams and arenas is being built in the `editor` folder. Players can be edited. Teams and arenas can only be looked at so far.
+
+- Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
+- It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
+- Nothing is written until you press Save (Ctrl+S). The first save keeps the original beside it as a `.bak` file.
+- The app's name is set in `editor/__init__.py`.
+- To run the tests: `python -m unittest`
+
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them.
+- Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
+- Equipment your mod adds shows up in the lists by its number.
+- Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
+- New files are noticed when you open a roster or reload the window.
+
+**What it reads from this folder**
+- `csv`, `stick` and `skate`: the same lists and textures STEEL uses.
+- `audio.txt` and `audiocustom.txt`: the names the announcer can say, for the Name Audio list.
+- `createplayer/head/head60000.png` and `createplayer/eyecolor/eyecolor1.png`: pictures exported from the game. Real players' faces go in `createplayer/named player heads` as `head_1082.png`, with names in its `head.txt`. Heads and eyes always come from here, never from the game folders.
+- `FHM Season Exports/2025-2026.lg`: season exports from Franchise Hockey Manager, for importing players and careers. `fhm-players.db` holds what was read from them, ready to use, and works without the exports. It's made again by itself when you add or replace a season, as long as the other seasons are there too.
+
+**Career stats** live in the game's `nhlng.db`, not in the roster, so the Career Data tab asks which one to use.
+
+**Import player from FHM**, on the Personal Data tab, brings in a player's bio, draft, attributes and career stats, over a player in the roster or into one of its empty created-player slots as a free agent. Ratings are converted in `editor/convert.py` skill by skill, with an FHM 15 as 85 and a 20 as 99. The middle and the size of a step above and below it can be changed at the top of that file. The birth year can be moved so the player is as old in the game's 2015-16 season as in the season the ratings are from.
+
+**Career Stat Update Tool**, at the top of the window, does the NHL career stats of whole leagues or teams at once. It finds each player in the FHM data by name, and by birthday when several share one. Anyone with no match, several, or a doubtful one is listed so you can choose the match yourself. It can also clear their career stats instead, and the Career Data tab does that for one player. Only NHL seasons are brought in from FHM.
+
+**Overalls** are estimated from the ratings (`editor/overall.py`), because the game works them out itself and ignores the stored number.
