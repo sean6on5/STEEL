@@ -1,5 +1,6 @@
 """Local web server behind the editor window. Only this computer can reach it."""
 
+import base64
 import hashlib
 import html
 import json
@@ -15,12 +16,12 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, career_tool, dxt, fhm_import, gear, images, logos, masks, models, namemaps, preview, teamart
+from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, gear, images, logos, masks, models, namemaps, preview, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
 from .fhm import PREPARED, Library, fold, nhl_only
-from .gamefiles import KINDS, FolderError, GameFiles, game_root
+from .gamefiles import KINDS, SILHOUETTES, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
 from .teamcopy import Copier
@@ -43,6 +44,7 @@ STATIC = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 MAX_BODY = 1024 * 1024
+MAX_PHOTO = 24 * 1024 * 1024  # LARGEST in cards.py squared, as base64
 NUMBERS = r"[0-9]{1,6}(?:_[0-9]{1,6}){0,2}"
 
 
@@ -298,6 +300,32 @@ class Editor:
             return {"done": False}
         path, replaced, note = written
         return {"done": True, "file": os.path.basename(path), "replaced": replaced, "note": note}
+
+    def make_card(self, pid, photo):
+        """Makes a player's card from a photo and puts it in the mod. A player without a card gets one."""
+        try:
+            made = {name: cards.make(name, photo) for name in cards.FRAMES}
+            with self.lock:
+                roster = self.open_roster()
+                values = roster.player(pid)["values"]
+                if "card" not in values:
+                    raise EditError("Players in this roster have no cards.")
+                self.read_game()  # the mod may have changed since
+                numbers = {p["id"]: roster.card_of(p["id"]) for p in roster.players}
+                number, changes = values["card"], {}
+                if not 0 < number < SILHOUETTES:
+                    number = changes["card"] = self.game.free_card(numbers.values())
+                try:
+                    files = self.game.write_card(number, made)
+                finally:
+                    self.read_game()
+                if values.get("hasCard") is False:
+                    changes["hasCard"] = True
+                return {**roster.edit(pid, changes), "unsaved": self.state()["unsaved"], "card": {
+                    "number": number, "given": "card" in changes, "replaced": all(replaced for _, replaced in files),
+                    "shared": [roster.full_name(other) for other, card in numbers.items() if card == number and other != pid]}}
+        except images.ImageError as ex:
+            raise EditError(str(ex)) from ex
 
     def import_dds(self, title, write):
         """Asks for a .dds and gives its bytes to `write`, which puts it in the mod. Returns what that returns, or None
@@ -923,6 +951,9 @@ def make_server(editor, port=0):
                     return {"saved": editor.save_as(), **editor.state()}
                 case ["mask", ("import" | "export") as way, style, paint] if style.isdecimal() and paint.isdecimal():
                     return (editor.import_mask if way == "import" else editor.export_mask)(int(style), int(paint))
+                case ["card", number]:
+                    photo = cards.photo(body["width"], body["height"], base64.b64decode(body["pixels"], validate=True))
+                    return editor.make_card(int(number), photo)
                 case ["arena", ("import" | "export") as way, kind, number, index] if kind in arenas.FILES:
                     if way == "export":
                         return editor.export_arena(kind, int(number), int(index))
@@ -1009,7 +1040,7 @@ def make_server(editor, port=0):
             if not self._allowed():
                 return
             length = int(self.headers.get("Content-Length") or 0)
-            if not 0 < length <= MAX_BODY:
+            if not 0 < length <= (MAX_PHOTO if self.path.startswith("/api/card/") else MAX_BODY):
                 self.close_connection = True
                 return self._error(400, "Bad request.")
             raw = self.rfile.read(length)

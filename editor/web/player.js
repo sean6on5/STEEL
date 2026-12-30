@@ -308,12 +308,7 @@ function personalData(p, row) {
         el("span", { class: "arrow" }, "▾"));
     });
 
-    const card = el("div", { class: "card" });
-    live(page, () => {
-      const n = valueOf(page, "card");
-      card.hidden = !schema.pictures.card || n === undefined;
-      card.replaceChildren(pictureOf("card", n) || el("p", { class: "quiet" }, `No player card p${n}.big in your game files.`));
-    });
+    const card = cardPicture(page);
 
     const bring = async () => { await queue; importPlayer(p); };
     return [
@@ -333,6 +328,93 @@ function personalData(p, row) {
         ["Name Audio", schema.audio.length ? audio : control(page, "audio")],
       ]), card),
     ];
+  });
+}
+
+const LONGEST_SIDE = 1200; // of a photo. A card is much smaller, so larger ones only take longer
+
+/** The player's card. A photo dropped on it becomes the new one, in the mod folder. */
+function cardPicture(page) {
+  let busy = false;
+  const shown = el("div");
+  const hint = el("p", { class: "quiet" });
+  const node = el("div", { class: "card" }, shown, hint);
+  const over = (on) => node.classList.toggle("over", on);
+  node.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = busy ? "none" : "copy";
+    over(!busy);
+  });
+  node.addEventListener("dragleave", (event) => { if (!node.contains(event.relatedTarget)) over(false); });
+  node.addEventListener("drop", (event) => {
+    event.preventDefault();
+    over(false);
+    if (!busy) make([...event.dataTransfer.files]);
+  });
+  live(page, () => {
+    const n = valueOf(page, "card");
+    node.hidden = !schema.pictures.card || n === undefined;
+    shown.replaceChildren(pictureOf("card", n) || el("p", { class: "quiet" }, `No player card p${n}.big in your game files.`));
+    hint.textContent = busy ? "Making the card…" : "Drop a photo here to make a new card.";
+  });
+  return node;
+
+  async function make(files) {
+    busy = true;
+    note("");
+    hint.textContent = "Making the card…";
+    try {
+      if (!files.length) throw new Error("Your browser only gave a link to that photo. Save the photo first, then drag its file here.");
+      const photo = await photoPixels(files[0]);
+      const answer = await inTurn(() => api(`/api/card/${page.id}`, photo));
+      const { number, given, replaced, shared } = answer.card;
+      schema = await api("/api/schema"); // the card can be new
+      pictureRound++;
+      took(page, answer);
+      showProblem(null);
+      note([`${replaced ? "Replaced" : "Added"} p${number}.big in playerheads and playerheadssmall in your mod folder.`,
+        given && `This player had no card number, so they got ${number}.`,
+        shared.length && `${shared.join(" and ")} ${shared.length === 1 ? "has" : "have"} the same card number, so that card changed too.`,
+      ].filter(Boolean).join(" "));
+    } catch (error) {
+      showProblem(error);
+    }
+    busy = false;
+    page.redraw.forEach((draw) => draw());
+  }
+}
+
+/** A photo's size and its pixels, as base64. */
+async function photoPixels(file) {
+  let picture;
+  try {
+    picture = await createImageBitmap(file);
+  } catch {
+    throw new Error(`${file.name} isn't a photo the editor can read. Use a JPG, PNG or WebP file.`);
+  }
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(picture.width, picture.height));
+  const width = Math.max(1, Math.round(picture.width * scale)), height = Math.max(1, Math.round(picture.height * scale));
+  const canvas = el("canvas", { width, height });
+  const pen = canvas.getContext("2d");
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(picture, 0, 0, width, height);
+  picture.close();
+  const { data } = pen.getImageData(0, 0, width, height);
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([data]));
+  });
+  return { width, height, pixels: url.slice(url.indexOf(",") + 1) };
+}
+
+// A photo dropped beside its place would otherwise open in the window instead of the editor.
+for (const kind of ["dragover", "drop"]) {
+  window.addEventListener(kind, (event) => {
+    if (event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
   });
 }
 

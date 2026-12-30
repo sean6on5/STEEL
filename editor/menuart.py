@@ -8,10 +8,14 @@ import struct
 
 from . import archives, images
 from .images import ImageError
-from .masks import plain_header
+from .masks import plain_header, to_dds
 
 STEP = 64  # files start at a multiple of this
 HEADER = 128  # of a .dds
+
+
+class XboxFile(ImageError):
+    pass
 
 
 def _entries(data):
@@ -37,7 +41,7 @@ def _find(data):
                 if inside.startswith(b"DDS "):
                     return entries, entry, images.read(inside), inside[:HEADER]
                 if inside.startswith(b"XPR2"):
-                    raise ImageError("Pictures can only be imported into a PS3 mod, and this is an Xbox 360 file.")
+                    raise XboxFile("Pictures can only be imported into a PS3 mod, and this is an Xbox 360 file.")
     except (struct.error, IndexError, ValueError) as ex:
         raise ex if isinstance(ex, ImageError) else ImageError("damaged") from ex
     raise ImageError("no picture")
@@ -57,7 +61,17 @@ def replace(data, new):
     single = images.Texture("BGRA", new.width, new.height, new.pixels)
     made = plain_header(single)
     # The game's own header only differs in bytes that programs may use as they like, so it can stay.
-    fresh = (head if (head[:32], head[76:]) == (made[:32], made[76:]) else made) + single.pixels
+    return _swapped(data, entries, listed, start, size, (head if (head[:32], head[76:]) == (made[:32], made[76:]) else made) + single.pixels)
+
+
+def replace_as_is(data, new):
+    """The archive with another picture, in the size and format that one has. For player cards, which are DXT5."""
+    entries, (listed, start, size), _, _ = _find(data)
+    return _swapped(data, entries, listed, start, size, to_dds(new))
+
+
+def _swapped(data, entries, listed, start, size, fresh):
+    """The archive with other bytes for one of its files. The ones after it move."""
     after = [entry for entry in entries if entry[1] > start]
     follows = min((entry[1] for entry in after), default=start + size)
     room = -(start + len(fresh)) % STEP if after else 0

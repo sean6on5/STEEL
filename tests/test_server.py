@@ -1,3 +1,4 @@
+import base64
 import http.client
 import json
 import re
@@ -321,6 +322,28 @@ class ServerTest(unittest.TestCase):
         self.assertTrue((mod / art / "teamlogos/t7.big.bak").is_file())
         self.assertEqual(menuart.picture((mod / art / "teamlogos/t7.big").read_bytes()).pixels, square().pixels)
         self.assertEqual(self.post("/api/logos/7/other", {})[0], 404)
+
+    def test_player_cards(self):
+        cards = self.folder / "mod" / CARDS
+        for folder in (cards, cards.with_name("playerheadssmall")):
+            (folder / "p0_4000").mkdir(parents=True)
+            (folder / "p0_4000" / "p7.big").write_bytes(card((255, 0, 0, 255)))
+        self.post("/api/open", {"path": self.roster})
+        photo = {"width": 600, "height": 800, "pixels": base64.b64encode(bytes((0, 0, 255, 255)) * 480000).decode()}
+        self.assertEqual(self.post("/api/card/100", photo)[0], 422)  # no mod folder yet
+        self.post("/api/folder/mod", {"path": str(self.folder / "mod")})
+        status, answer = self.post("/api/card/100", photo)
+        self.assertEqual((status, answer["card"], answer["values"]["hasCard"], answer["unsaved"]), (
+            200, {"number": 7, "given": False, "replaced": True, "shared": ["Dominik Hasek"]}, True, ["Roster.db"]))
+        self.assertEqual(menuart.picture((cards / "p0_4000/p7.big").read_bytes()).kind, "DXT5")
+        self.assertTrue((cards / "p0_4000/p7.big.bak").is_file())
+        # Someone without a number gets a free one.
+        answer = self.post("/api/card/200", photo)[1]
+        self.assertEqual((answer["card"], answer["values"]["card"]), ({"number": 1, "given": True, "replaced": False, "shared": []}, 1))
+        self.assertEqual(self.json("GET", "/api/schema")[1]["pictures"]["card"], [1, 7])
+        for bad in ({**photo, "width": 601}, {**photo, "pixels": "?"}, {"width": 1}):
+            self.assertIn(self.post("/api/card/100", bad)[0], (400, 422))
+        self.assertEqual(self.post("/api/card/999", photo)[0], 422)
 
     def test_game_folders(self):
         root = self.folder / "game" / "USRDIR"

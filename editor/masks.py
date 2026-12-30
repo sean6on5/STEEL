@@ -89,7 +89,7 @@ def to_dds(texture):
     """A .dds with the picture and its smaller copies."""
     if texture.kind not in BLOCKS:
         return plain_header(texture) + b"".join(level.pixels for level in (texture, *texture.copies))
-    head = struct.pack("<7I", 124, 0xA1007, texture.height, texture.width, len(texture.pixels), 0, 1 + len(texture.copies))
+    head = struct.pack("<7I", 124, 0xA1007 if texture.copies else 0x81007, texture.height, texture.width, len(texture.pixels), 0, 1 + len(texture.copies))
     pixel_format = struct.pack("<II4s5I", 32, 4, texture.kind.encode(), 0, 0, 0, 0, 0)
     return (b"DDS " + head + bytes(44) + pixel_format + struct.pack("<5I", 0x401008 if texture.copies else 0x1000, 0, 0, 0, 0)
             + b"".join(level.pixels for level in (texture, *texture.copies)))
