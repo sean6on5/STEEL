@@ -8,6 +8,7 @@ The drawing is done by editor/web/ringart.js, which comes from the Power Ring Ma
 import json
 import re
 import struct
+from pathlib import Path
 
 from . import dxt, fields as f
 from . import images, masks, rpsgl
@@ -24,6 +25,8 @@ LAST = 1023  # the largest number the Arenas table can hold
 FIRST_FREE = 100  # the original game's own numbers are below this, and from 514
 SHAPE = f"A power ring's DDS has to be {WIDTH} × {SHEET}: {FRAMES} frames of {WIDTH} × {HEIGHT}, one below the other."
 LARGEST_DESIGN = 4 * 1024 * 1024
+FONTS = Path(__file__).resolve().parent.parent / "ring fonts"  # the user's own, listed beside the editor's
+FONT_KINDS = {".ttf": "font/ttf", ".otf": "font/otf", ".woff2": "font/woff2"}
 # What differs in the light's header from that of other textures: its size, and that it is uncompressed, alpha first.
 _LIGHT_HEADER = {0x4C: 0x1000, 0x170: 0x408, 0x178: 0x6007, 0x17C: 0x6007, 0x180: 0x8035, 0x188: 0x200020, 0x18C: 0x1000000}
 
@@ -107,7 +110,7 @@ def page(roster, game, arena, design):
              for team in roster.teams if team["arena"] == arena]
     # The art ID of the team is the easiest number to remember. 0 is what teams without art have.
     own = [team["art"] for team in teams if team["art"] and team["art"] <= LAST]
-    return {"number": number, "teams": teams, "others": others, "rings": rings, "design": design(number),
+    return {"number": number, "teams": teams, "others": others, "rings": rings, "design": design(number), "fonts": fonts(),
             "free": next((n for n in (*own, *range(FIRST_FREE, LAST + 1)) if n not in taken), None),
             "ready": bool(game), "mod": bool(game.roots.get("mod"))}
 
@@ -168,6 +171,43 @@ def from_dds(data):
     if len(picture.copies) < len(SIZES) - 1:
         picture = images.shrunk(images.plain(picture))
     return dxt.converted(picture, "DXT1")
+
+
+# ── Fonts ──────────────────────────────────────────────────────────────────
+
+def _font_name(data):
+    """The full name in a TrueType or OpenType file, or None."""
+    try:
+        tables, = struct.unpack_from(">H", data, 4)
+        start = next(at for tag, _, at, _ in struct.iter_unpack(">4sIII", data[12:12 + 16 * tables]) if tag == b"name")
+        count, texts = struct.unpack_from(">HH", data, start + 2)
+        for platform, _, _, kind, size, at in struct.iter_unpack(">6H", data[start + 6:start + 6 + 12 * count]):
+            if platform == 3 and kind == 4:
+                at += start + texts
+                return data[at:at + size].decode("utf-16-be").strip() or None
+    except (struct.error, StopIteration, UnicodeDecodeError):
+        pass
+    return None
+
+
+def fonts(folder=None):
+    """The fonts in the `ring fonts` folder."""
+    found = []
+    try:
+        for file in sorted((folder or FONTS).iterdir(), key=lambda file: file.name.lower()):
+            if file.suffix.lower() in FONT_KINDS and file.is_file():
+                found.append({"file": file.name, "name": _font_name(file.read_bytes()) or file.stem})
+    except OSError:
+        pass
+    return found
+
+
+def font(name, folder=None):
+    """The bytes and the content type of one of them, or None."""
+    if not any(one["file"] == name for one in fonts(folder)):
+        return None
+    file = (folder or FONTS) / name
+    return file.read_bytes(), FONT_KINDS[file.suffix.lower()]
 
 
 # ── The settings a ring was made with ──────────────────────────────────────

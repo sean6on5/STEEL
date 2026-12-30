@@ -52,6 +52,16 @@ function base64(bytes) {
   return btoa(text);
 }
 
+/** Puts the fonts of the `ring fonts` folder in the list, before the last choice. */
+function addRingFonts(fonts) {
+  for (const { file, name } of fonts) {
+    const family = `ring font ${file}`;
+    if (RingArt.FONTS.some(([known]) => known === family)) continue;
+    document.fonts.add(new FontFace(family, `url("/ringfont/${encodeURIComponent(file)}")`));
+    RingArt.FONTS.splice(-1, 0, [family, name, 400]);
+  }
+}
+
 /** The design a ring was last made with, or one in the home team's name, colors and logo. */
 async function ringDesign(page) {
   const team = page.teams[0], stock = RingArt.STOCK[page.number], saved = page.design;
@@ -113,6 +123,7 @@ function arenaRing(a) {
   async function load() {
     try {
       page = await api(`/api/arena/${a.id}/ring`);
+      addRingFonts(page.fonts);
       design = ringWork.get(page.number) || await ringDesign(page);
       ringWork.set(page.number, design);
       const top = node.scrollTop;
@@ -171,7 +182,8 @@ function arenaRing(a) {
     installed.value = design.cfont;
     const own = labelled("Installed font's name", installed);
     own.hidden = design.font !== "*";
-    const font = picker(RingArt.FONTS, design.font, "Font", (value) => { design.font = value; own.hidden = value !== "*"; redrawAll(); });
+    const missing = RingArt.FONTS.some(([key]) => key === design.font) ? [] : [[design.font, `${design.font.replace("ring font ", "")} (missing)`]];
+    const font = picker([...RingArt.FONTS, ...missing], design.font, "Font", (value) => { design.font = value; own.hidden = value !== "*"; redrawAll(); });
 
     const logo = el("div", { class: "ring-logo" });
     const colors = el("div");

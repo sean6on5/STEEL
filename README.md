@@ -150,6 +150,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Make for other arenas uses the same text and animations for other arenas, in their own teams' names, colors and logos.
 - Import DDS and Export DDS work on one animation: a 256 × 1024 picture with 32 frames of 256 × 32, one below the other. The light is worked out from it.
 - The settings are kept in the `power rings` folder beside the editor's own settings, so a ring can be changed later. The preview's speed is a guess.
+- To add a font, put its `.ttf`, `.otf` or `.woff2` file in a `ring fonts` folder beside `STEEL.py` and open the tab again. It shows up in the Font list by its own name. The fonts are not part of this repository, so check their licenses before you share them. Arena (like the original) stays the closest to the original rings.
 - `editor/rings.py` writes the files, and `editor/web/ringart.js` draws them. The fonts in `editor/web/fonts` are under the SIL Open Font License.
 
 **Skater gear in 3D.** The Equipment tab of a skater shows the helmet, gloves, skates and stick.

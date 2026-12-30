@@ -1,4 +1,5 @@
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,21 @@ class RingTest(unittest.TestCase):
 
     def game(self, mod="mod"):
         return GameFiles(mod and self.folder / mod, self.folder / "original")
+
+    def test_fonts(self):
+        folder = self.folder / "ring fonts"
+        self.assertEqual(rings.fonts(folder), [])  # no folder
+        folder.mkdir()
+        name = "Ring Heavy".encode("utf-16-be")
+        table = struct.pack(">3H6H", 0, 1, 18, 3, 1, 0x409, 4, len(name), 0) + name
+        named = struct.pack(">I4H", 0x10000, 1, 0, 0, 0) + struct.pack(">4sIII", b"name", 0, 28, len(table)) + table
+        for file, data in (("b.ttf", named), ("a.OTF", b""), ("c.ttf", named[:40]), ("notes.txt", b"")):
+            (folder / file).write_bytes(data)
+        self.assertEqual([(one["file"], one["name"]) for one in rings.fonts(folder)],
+                         [("a.OTF", "a"), ("b.ttf", "Ring Heavy"), ("c.ttf", "c")])
+        self.assertEqual(rings.font("b.ttf", folder), (named, "font/ttf"))
+        for wrong in ("notes.txt", "../roster.db", "none.ttf"):
+            self.assertIsNone(rings.font(wrong, folder))
 
     def page(self):
         return rings.page(self.roster, self.game(), 7, self.designs.read)

@@ -845,6 +845,9 @@ def make_server(editor, port=0):
             elif path in STATIC:
                 name, content_type = STATIC[path]
                 self._send(200, (WEB / name).read_bytes(), content_type)
+            elif path.startswith("/ringfont/"):
+                found = rings.font(unquote(path.removeprefix("/ringfont/")))
+                self._send(200, *found) if found else self._error(404, "No such font.")
             elif path.startswith("/picture/"):
                 self._picture(path.split("/")[2:])
             elif path.startswith("/api/texture/"):

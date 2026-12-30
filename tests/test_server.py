@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from editor import images, menuart, rings
 from editor.gamefiles import CARDS
@@ -271,6 +272,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/picture/ring/140/6", token=None)[0], 200)
         self.assertEqual(self.request("GET", "/picture/ring/141/6", token=None)[0], 404)
         self.assertEqual(self.request("GET", "/fonts/anton-latin-400-normal.woff2", token=None)[0], 200)
+        fonts = self.folder / "ring fonts"
+        fonts.mkdir()
+        (fonts / "My Font.ttf").write_bytes(b"font")
+        with mock.patch.object(rings, "FONTS", fonts):
+            self.assertEqual(self.json("GET", "/api/arena/7/ring")[1]["fonts"], [{"file": "My Font.ttf", "name": "My Font"}])
+            self.assertEqual(self.request("GET", "/ringfont/My%20Font.ttf", token=None)[0], 200)
+            self.assertEqual(self.request("GET", "/ringfont/..%2Froster.db", token=None)[0], 404)
         self.assertFalse(self.post("/api/ring/import/140/0", {})[1]["done"])  # cancelled
         self.picked = str(self.folder / "out.dds")
         self.assertTrue(self.post("/api/ring/export/140/0", {})[1]["done"])

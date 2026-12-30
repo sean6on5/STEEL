@@ -208,11 +208,15 @@ const RingArt = (() => {
         }
         if (wi) x += sp;
         const chars = letters ? [...word] : [word];
-        let pre = "";
+        let pre = "",
+          lean = 0;
         for (const ch of chars) {
           const x0 = meas.measureText(pre).width * cs,
             w = meas.measureText(pre + ch).width * cs - x0,
-            p = 6;
+            ink = meas.measureText(ch),
+            over = Math.max(0, ink.actualBoundingBoxRight * cs - w), // slanted letters lean out of their own width
+            p = Math.ceil(6 + Math.max(over, ink.actualBoundingBoxLeft * cs, 0));
+          lean = over;
           pre += ch;
           const c = mk((w + 2 * p) * Q, 44 * Q),
             g = c.getContext("2d");
@@ -246,6 +250,7 @@ const RingArt = (() => {
           out.push({ c, c2, w, h: 32, p, py: 6, x: x + x0 + w / 2, a: dim ? 0.45 : 1 });
         }
         x += meas.measureText(word).width * cs;
+        if (wi === words.length - 1) x += lean;
         if (end) dim = false;
       });
     }
