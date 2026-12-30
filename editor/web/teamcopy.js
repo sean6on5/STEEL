@@ -40,7 +40,12 @@ async function copyLook(page, t) {
   const on = (item) => ticks.get(item.key) ?? item.on;
   const count = () => { go.disabled = !items().some(on); };
   const row = (item) => {
-    const box = el("input", { type: "checkbox", disabled: !item.ready, onchange: () => { ticks.set(item.key, box.checked); draw(); } });
+    const box = el("input", { type: "checkbox", disabled: !item.ready, onchange: () => {
+      ticks.set(item.key, box.checked);
+      // What belongs with a building is ticked with it, and can be unticked after.
+      if (box.checked) items().filter((other) => other.with === item.key).forEach((other) => ticks.set(other.key, true));
+      draw();
+    } });
     box.checked = item.ready && on(item);
     box.dataset.key = item.key;
     return el("label", { class: "look-item" }, box, item.jersey && el("span", { class: "gear-jersey" }, pictureOf("jersey", item.jersey) || ""),
