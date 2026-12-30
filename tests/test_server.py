@@ -54,6 +54,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.json("GET", "/api/player/x")[0], 400)
         self.assertEqual(Settings(self.settings_path).recent(), [self.roster])
 
+    def test_team_gear(self):
+        self.post("/api/open", {"path": self.roster})
+        status, answer = self.json("GET", "/api/team-gear/0")
+        self.assertEqual((status, sorted(answer), answer["gloves"][0]), (200, ["gloves", "helmet"], "#030405"))
+
     def test_pick(self):
         self.assertFalse(self.json("POST", "/api/pick", "{}")[1]["opened"])
         self.picked = self.roster
@@ -145,8 +150,10 @@ class ServerTest(unittest.TestCase):
 
     def test_only_listed_files_are_served(self):
         self.assertEqual(self.request("GET", "/app.js")[0], 200)
+        self.assertEqual(self.request("GET", "/gear3d.js")[0], 200)
         for path in ("/../server.py", "/picture/head/..", "/picture/../1", "/picture/head/x", "/picture/mask/1_", "/picture/head",
-                     "/api/texture/stick/x", "/api/texture/csv/1", "/api/nothing"):
+                     "/api/texture/stick/x", "/api/texture/csv/1", "/api/model/../pads", "/api/model/pads_2",
+                     "/api/layers/pads/x", "/api/layers/skate/1", "/api/layers/pads/999", "/api/nothing"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
 
 

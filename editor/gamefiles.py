@@ -40,10 +40,38 @@ DYED = {
     "gloves": ("rendering/glove/glove_{}_0_dm", "rendering/glove/glove_{}_{}_tm"),
     "helmet": ("rendering/helmet/helmet_0_{}_0_dm", "rendering/helmet/helmet_0_{}_tm"),
 }
+# Gear as it goes on the 3D models. The first {} of blockers and trappers is the hand. Files that start with
+# "fe" are the same pictures twice as large, for the menus.
+MODELED = {
+    "pads": "rendering/goaliepad/{}goaliepad_{}_{}",
+    "blocker": "rendering/blocker/{}blocker_{}_{}_{}",
+    "trapper": "rendering/trapper/{}trapper_{}_{}_{}",
+    "gloves": "rendering/glove/{}glove_{}_{}",
+}
+HANDED = ("blocker", "trapper")
+ONE_MASK = {"stick": "goaliestick", "helmet": "helmet"}  # gear with three colors, and its name in DYED
+MOST_MASKS = 3
+# Models of smaller parts. {} is the hand, for a skate's tongue how it's worn, and for a chin strap the helmet,
+# and for the parts of a mask its style.
+# Visors have the helmet and then the style.
+PARTS = {
+    "blade": "rendering/goaliestick/goaliesticktape_0_2",
+    "playerstick": "rendering/playerstick/playerstick_{}_2",
+    "playertape": "rendering/playerstick/playersticktape_{}_2",
+    "tongue": "rendering/skate/skatetongue_{}_2",
+    "laces": "rendering/skate/skatelace_2",
+    "chinstrap": "rendering/helmet/chinstrap_{}_2",
+    "visor": "rendering/helmet/visor_{}_{}_2",
+    "mask": "rendering/goaliehelmet/helmet_{}_2",
+    "cage": "rendering/goaliehelmet/cage_{}_0_2",
+    "neck": "rendering/goaliehelmet/throatprotector_{}_0_2",
+}
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",
     "skate": "rendering/skate/texlib_{}",
 }
+# Gear that comes in its own colors. A visor's number is its tint.
+READY = {"playerstick": WORN["stick"], "skates": WORN["skate"], "visor": "rendering/helmet/visor_{}_cm"}
 MASK = "rendering/goaliehelmet/goaliehelmet_{}_{}_cm"
 
 # The game's name for each league, by its number in fields.LEAGUES, under every key it uses, with what the original says.
@@ -62,6 +90,25 @@ LEAGUE_KEYS = {
     19: {"TXT_LEAGUE_NORWAY": "Norway", "Norway": "Norway"},
     38: {"National": "National", "International": "International", "TXT_INTERNATIONAL": "International"},
 }
+
+# Keys for the names of goalie gear, by its number. The game has these lists in its program, EBOOT.BIN.
+PADS = {
+    11: "vaughnvelocityiceberg", 19: "vaughnvelocityv3", 22: "rbkpremiere3", 25: "vaughnpulse", 26: "vaughn7700",
+    34: "briansbeast", 36: "koho700", 38: "vaughnv4", 46: "vaughnvintage7600", 49: "vaughnvision9500",
+    52: "vaughnv47600lgcpro", 55: "rbkpremiere4", 59: "brianshseries", 60: "vaughn7800", 61: "vaughn7800diamond",
+    62: "vaughn7990", 64: "koho588", 65: "ccmextremeflexpro", 66: "briansgnetik", 67: "briansvintage",
+    69: "vaughnventuslt90", 70: "warriorritualg2", 74: "warriorritualg2euro", 75: "ccmretro", 76: "rbkxlt",
+    77: "bauersupremetotalonenxg", 78: "brianssubzero2", 79: "vaughnv6", 80: "ccmextremeflex2", 81: "briansgnetik2",
+    82: "bauerreactor9000", 83: "kohorevolution587", 84: "bauersupremetotalonenxgvintage", 85: "vaughnventuslt98",
+    86: "vaughnvintagestock", 87: "ccmgppremier", 88: "brianssubzero3",
+}
+GOALIE_STICKS = {
+    15: "sherwoodt100", 18: "kohogoalstick", 21: "vaughnvgs7600", 22: "vaughnvgs8800", 25: "brianszerogfoam",
+    28: "warriorritual", 30: "ccm500", 31: "briansgnetik", 35: "ccmretro", 36: "bauersupremetotalonenxg", 37: "busch",
+    38: "warriorswaggerprost", 39: "ccmextremeflex2pro", 40: "sherwoodgs360", 41: "sherwoodgs650", 43: "bauerreactor9000",
+}
+# Blockers and trappers have the numbers of the pads they go with.
+GEAR_KEYS = {"pads": PADS, "blocker": PADS, "trapper": PADS, "goaliestick": GOALIE_STICKS}
 
 
 class FolderError(Exception):
@@ -226,7 +273,8 @@ class GameFiles:
         return {tuple(map(int, m.groups())) for m in map(shape.fullmatch, place.list(folder)) if m}
 
     def available(self):
-        """The numbers that have a picture, for each kind. Masks are listed as "style_paint"."""
+        """The numbers that have a picture, for each kind. Masks are listed as "style_paint". Goalie gear only counts
+        with its textures, as the original's menus also have pictures of gear that isn't in the game."""
         found = {kind: set() for kind in (*MENU, *WORN)}
         dyed = {kind: [(set(), pattern) for pattern in patterns] for kind, patterns in DYED.items()}
         masks = set()
@@ -240,7 +288,8 @@ class GameFiles:
                     part |= {n for n, *zone in self._numbers(place, pattern, TEXTURES) if not any(zone)}
             masks |= self._numbers(place, MASK, TEXTURES)
         for kind, parts in dyed.items():
-            found[kind] |= set.intersection(*(part for part, _ in parts))
+            textured = set.intersection(*(part for part, _ in parts))
+            found[kind] = textured if kind in GEAR_KEYS else found[kind] | textured
         masks |= {(style, paint) for style, other in SAME_PAINT.items() for used, paint in masks if used == other}
         return {**{kind: sorted(numbers) for kind, numbers in found.items() if numbers},
                 "card": sorted(set().union(*(cards for _, cards in self._cards))),
@@ -263,9 +312,7 @@ class GameFiles:
         if kind == "card":
             return next((("menu", [(place, *cards[number])]) for place, cards in self._cards if number in cards), None)
         if kind == "mask":
-            style, paint = number
-            file = self._file(MASK.format(style, paint), TEXTURES) or (
-                self._file(MASK.format(SAME_PAINT[style], paint), TEXTURES) if style in SAME_PAINT else None)
+            file = self._mask_paint(*number)
             return ("worn", [file]) if file else None
         menu = kind in MENU and self._file(MENU[kind].format(number), (".big",))
         worn = kind in WORN and self._file(WORN[kind].format(number), TEXTURES)
@@ -273,11 +320,74 @@ class GameFiles:
             return "worn", [worn]
         if kind in DYED and (not menu or self._remade(kind, number)):
             details, mask = DYED[kind]
-            files = [self._file(details.format(number), TEXTURES),
-                     *(self._file(mask.format(number, i), TEXTURES) for i in range(3 if mask.count("{}") == 2 else 1))]
-            if files[0] and files[1]:
-                return "dyed", [file for file in files if file]
+            masks = self._masks([mask.format(number, i) for i in range(MOST_MASKS if mask.count("{}") == 2 else 1)])
+            details = self._file(details.format(number), TEXTURES)
+            if details and masks:
+                return "dyed", [details, *masks]
         return ("menu", [menu]) if menu else None
+
+    def _mask_paint(self, style, paint):
+        return self._file(MASK.format(style, paint), TEXTURES) or (
+            self._file(MASK.format(SAME_PAINT[style], paint), TEXTURES) if style in SAME_PAINT else None)
+
+    def _masks(self, paths):
+        """The color masks of one item, up to the first that is missing. A mod that brings its own first mask
+        may need fewer than the original, whose other masks then belong to different gear."""
+        found = []
+        for path in paths:
+            file = self._file(path, TEXTURES)
+            if not file or found and self._is_loose_mod(found[0]) and not self._is_mod(file):
+                break
+            found.append(file)
+        return found
+
+    def _is_mod(self, file):
+        return any(kind == "mod" and place is file[0] for kind, place in self.places)
+
+    def _is_loose_mod(self, file):
+        return isinstance(file[0], _Loose) and self._is_mod(file)
+
+    def model(self, kind, *which):
+        """The model of a part, such as the tape on a stick, as the game stores it, or None."""
+        fits = kind in PARTS and PARTS[kind].count("{}") == len(which)
+        file = self._file(PARTS[kind].format(*which), TEXTURES) if fits else None
+        return self._bytes(file) if file else None
+
+    def layers(self, kind, number, side=0):
+        """The details and then the color masks of gear, for its 3D model, or None. `side` is the hand of a blocker
+        or trapper, or the style of a goalie's mask."""
+        if kind == "mask":
+            file = self._mask_paint(side, number)
+            return self._pictures([[file]] if file else [])
+        if kind in READY:
+            file = self._file(READY[kind].format(number), TEXTURES)
+            return self._pictures([[file]] if file else [])
+        if kind in ONE_MASK:
+            details, mask = (self._file(path.format(number), TEXTURES) for path in DYED[ONE_MASK[kind]])
+            return self._pictures([[details, mask]] if details and mask else [])
+        if kind not in MODELED:
+            return None
+        def path(size, end):
+            return MODELED[kind].format(size, *((side,) if kind in HANDED else ()), number, end)
+        sets = []
+        for size in ("fe", ""):
+            details = self._file(path(size, "0_dm"), TEXTURES)
+            masks = self._masks([path(size, f"{i}_tm") for i in range(MOST_MASKS)])
+            if details and masks:
+                sets.append([details, *masks])
+        # The large ones, unless the mod only changed the small ones.
+        sets.sort(key=lambda files: -any(map(self._is_loose_mod, files)))
+        return self._pictures(sets)
+
+    @staticmethod
+    def _pictures(sets):
+        """The textures in the first set of files that can be read, or None."""
+        for files in sets:
+            try:
+                return [images.read(archives.unpack(place.read(folder, name))) for place, folder, name in files]
+            except (OSError, ValueError, IndexError, struct.error):
+                continue
+        return None
 
     def _remade(self, kind, number):
         """Whether the mod changed gear but left the original's menu picture of it, which now shows something else."""
@@ -338,27 +448,38 @@ class GameFiles:
             return None
         return texture if texture.kind in images.BLOCKS else None
 
+    def _texts(self, keys):
+        """{key: text} from each language file, the mod's first."""
+        folder, _, name = LANGUAGE.rpartition("/")
+        for _, place in self.places:
+            if name in place.list(folder):
+                try:
+                    texts = language(archives.unpack(place.read(folder, name)), keys)
+                except (OSError, ValueError, IndexError, struct.error):
+                    continue
+                # Some files have the key itself, or most of it, where a text is missing.
+                texts = {key: " ".join(re.sub("[®™]", "", text).split()) for key, text in texts.items()}
+                yield {key: text for key, text in texts.items() if text and not key.endswith(text)}
+
     def leagues(self):
         """{number in fields.LEAGUES: name} for the leagues that a mod, or the original's language file, has renamed."""
-        for _, place in self.places:
-            folder, _, name = LANGUAGE.rpartition("/")
-            if name not in place.list(folder):
-                continue
-            try:
-                texts = language(archives.unpack(place.read(folder, name)),
-                                 [key for keys in LEAGUE_KEYS.values() for key in keys])
-            except (OSError, ValueError, IndexError, struct.error):
-                continue
-            names = {}
+        names = {}
+        for texts in self._texts([key for keys in LEAGUE_KEYS.values() for key in keys]):
             for group, keys in LEAGUE_KEYS.items():
-                for key, stock in keys.items():
-                    text = " ".join(re.sub("[®™]", "", texts.get(key, "")).split())
-                    # Some files have the key itself, or most of it, where a text is missing.
-                    if text and text != stock and not key.endswith(text):
-                        names[group] = text
-                        break
-            return names
-        return {}
+                if renamed := [texts[key] for key, stock in keys.items() if texts.get(key, stock) != stock]:
+                    names[group] = renamed[0]
+            break
+        return names
+
+    def gear_names(self):
+        """{kind of goalie gear: {number: name}}. The names of some gear are only in the title update's file."""
+        wanted, texts = {key for keys in GEAR_KEYS.values() for key in keys.values()}, {}
+        for found in self._texts(wanted):
+            texts = {**found, **texts}
+            if len(texts) == len(wanted):
+                break
+        return {kind: {number: texts[key] for number, key in keys.items() if key in texts}
+                for kind, keys in GEAR_KEYS.items()}
 
     def summary(self, kind):
         """What one of the folders has, for the start screen."""

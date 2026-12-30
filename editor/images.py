@@ -28,6 +28,7 @@ class Texture:
         if not (0 < width <= LARGEST and 0 < height <= LARGEST):
             raise ImageError("odd size")
         self.kind, self.width, self.height = kind, width, height
+        self.copies = []  # smaller ones, each half the size, for files that have them
         self.pixels = pixels[:self.size(kind, width, height)]
         if len(self.pixels) < self.size(kind, width, height):
             raise ImageError("cut short")
@@ -135,7 +136,17 @@ def _rpsgl(data, widest):
     while widest and width > widest and copies > 1 and min(width, height) > 8:
         offset += Texture.size(kind, width, height)
         width, height, copies = width // 2, height // 2, copies - 1
-    return Texture(kind, width, height, data[offset:])
+    picture = Texture(kind, width, height, data[offset:])
+    picture.copies = []
+    for _ in range(copies - 1):
+        if width == height == 1:
+            break
+        offset += Texture.size(kind, width, height)
+        width, height = max(1, width // 2), max(1, height // 2)
+        if offset + Texture.size(kind, width, height) > len(data):
+            break
+        picture.copies.append(Texture(kind, width, height, data[offset:]))
+    return picture
 
 
 def read(data, widest=None):

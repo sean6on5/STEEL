@@ -140,6 +140,23 @@ GOALIE_COLORS = {
     ],
 }
 
+# What each team's gear looks like, with a row for each kind (jJpM), variant (FccT) and era (VhbR). TKWL is
+# the brand, which is 0 in the rows for every brand.
+TEAM_GEAR = "hHbv"
+TEAM_GEAR_KINDS = {"gloves": 5, "helmet": 8}
+# Red, green and blue fields for each of the nine zones. This table has blue first, too.
+TEAM_GEAR_COLORS = [
+    ("VaOV", "QnCG", "IByh"),
+    ("Tssg", "OZgb", "GHIQ"),
+    ("SCSn", "PLSw", "HZib"),
+    ("PVgG", "SwoV", "KuQC"),
+    ("OjCJ", "TeyG", "LIml"),
+    ("QBEw", "VQkn", "NOUA"),
+    ("RLCb", "UCSg", "MgSz"),
+    ("WbNC", "LmNh", "DYdG"),
+    ("Xtnl", "KYzW", "CiDJ"),
+]
+
 # Teams.iIBl of the three junior leagues, and the Player Bios "CHL League" value of each.
 JUNIOR_LEAGUES = {20: 10, 27: 11, 31: 12}
 NO_JUNIOR_LEAGUE = 1

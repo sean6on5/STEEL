@@ -147,15 +147,60 @@ class GameFilesTest(unittest.TestCase):
                 # The mod has the same pads 1, and replaced pads 2 without making a picture of them.
                 self.put(self.mod, parts.format(number, part), red if number == 1 else blue)
         self.put(self.mod, parts.format(3, "dm"), red)
+        self.put(self.original, menu.format(100), card((0, 255, 0, 255)))
         game = self.game()
-        self.assertEqual(game.available()["pads"], [1, 2])  # 3 has no colors
+        self.assertEqual(game.available()["pads"], [1, 2])  # 3 has no colors, and 100 is only in the menus
         self.assertEqual(color_of(game.picture("pads", 1)), (0, 255, 0, 255))
         self.assertEqual(color_of(game.picture("pads", 2)), (0, 0, 255, 255))
+
+    def test_layers_for_the_3d_models(self):
+        path = "rendering/blocker/{}blocker_{}_5_{}.rpsgl"
+        for part, color in (("0_dm", RED), ("0_tm", RED), ("1_tm", RED), ("2_tm", RED)):
+            for size in ("fe", ""):
+                self.put(self.original, path.format(size, 1, part), rpsgl({"a": (32 if size else 16, color)}))
+        sizes = lambda: [layer.width for layer in self.game().layers("blocker", 5, 1)]
+        self.assertEqual(sizes(), [32] * 4)
+        self.assertIsNone(self.game().layers("blocker", 5, 0))
+        self.assertIsNone(self.game().layers("skate", 5))
+        stick = "rendering/goaliestick/goaliestick_5_{}.rpsgl"
+        self.put(self.original, stick.format("dm"), rpsgl({"a": (16, RED)}))
+        self.assertIsNone(self.game().layers("stick", 5))
+        self.put(self.original, stick.format("tm"), rpsgl({"a": (16, RED)}))
+        self.assertEqual(len(self.game().layers("stick", 5)), 2)
+        # New gear in the mod with fewer masks doesn't get the last one of what it replaced.
+        for part in ("0_dm", "0_tm", "1_tm"):
+            self.put(self.mod, path.format("", 1, part), rpsgl({"a": (16, BLUE)}))
+        self.assertEqual(sizes(), [16] * 3)
+        # One changed mask leaves the others in place.
+        for part in ("0_dm", "0_tm"):
+            (self.mod / path.format("", 1, part)).unlink()
+        self.assertEqual(sizes(), [16] * 4)
+
+    def test_layers_for_skaters(self):
+        rendering = "rendering/{}.rpsgl"
+        self.assertIsNone(self.game().layers("skates", 7))
+        for name in ("skate/texlib_7", "playerstick/texlib_8", "helmet/helmet_0_6_0_dm", "helmet/helmet_0_6_tm",
+                     "glove/glove_9_0_dm", "glove/glove_9_0_tm", "glove/glove_9_1_tm"):
+            self.put(self.original, rendering.format(name), rpsgl({"a": (16, RED)}))
+        game = self.game()
+        self.assertEqual([len(game.layers(*gear)) for gear in (("skates", 7), ("playerstick", 8), ("helmet", 6), ("gloves", 9))],
+                         [1, 1, 2, 3])
+
+    def test_models_of_parts(self):
+        self.put(self.original, "rendering/skate/skatetongue_3_2.rpsgl", b"tongue")
+        self.assertEqual(self.game().model("tongue", 3), b"tongue")
+        self.assertIsNone(self.game().model("tongue", 1))
+        self.assertIsNone(self.game().model("tongue"))
+        self.put(self.original, "rendering/helmet/visor_6_1_2.rpsgl", b"visor")
+        self.assertEqual(self.game().model("visor", 6, 1), b"visor")
+        self.assertIsNone(self.game().model("pads"))
 
     def test_masks(self):
         self.put(self.mod, "rendering/goaliehelmet/goaliehelmet_0_12_cm.rpsgl", rpsgl({"a": (16, RED)}))
         game = self.game()
         self.assertEqual(game.available()["mask"], ["0_12", "8_12"])
+        self.assertEqual(len(game.layers("mask", 12, 0)), 1)
+        self.assertIsNone(game.layers("mask", 12, 1))
         self.assertTrue(game.picture("mask", (8, 12)))
         self.assertIsNone(game.picture("mask", (1, 12)))
 
@@ -177,6 +222,14 @@ class GameFilesTest(unittest.TestCase):
              "TXT_LEAGUE_NORWAY": "1950s", "Norway": "Norway  League Text",
              "National": "1940s", "International": "1950s"}))
         self.assertEqual(self.game().leagues(), {19: "1950s", 38: "1940s"})
+
+    def test_goalie_gear_names(self):
+        self.put(self.mod, "fe/loc/nhl_eng_us.db", language({"KOHO700": "My  Pads", "vaughnv6": "vaughnv6", "busch": "BUSCH®"}))
+        update = language({"koho700": "KOHO 700", "vaughnv6": "VAUGHN V6"})
+        (self.mod / "patch.big").write_bytes(eb({("fe/loc", "nhl_eng_us.db"): update}))
+        names = self.game().gear_names()
+        self.assertEqual((names["pads"], names["trapper"]), ({36: "My Pads", 79: "VAUGHN V6"},) * 2)
+        self.assertEqual(names["goaliestick"], {37: "BUSCH"})
 
     def test_folders(self):
         usrdir = self.original.parent / "BLUS31540" / "USRDIR"

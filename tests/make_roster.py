@@ -20,6 +20,7 @@ LAYOUT = {
     f.GOALIE_GEAR: ["wBIz", "mIUA", "sNrJ", *(code for zone in f.GOALIE_COLORS["pads"] for code in zone)],
     f.ROSTERS: ["dXSB", "XSWT", "sVRt", "mCcl"],
     f.FREE_AGENTS: ["XSWT"],
+    f.TEAM_GEAR: ["dXSB", "jJpM", "TKWL", "VhbR", "FccT", *(code for zone in f.TEAM_GEAR_COLORS for code in zone)],
     f.TEAMS: ["vfEq", "YmkJ", "QNTI", "xsnn", "xMjj", "iIBl", "buDa", "ZXmA", "Mqej", "EUWQ", "XLfd",
               "iCHm", "qEvF"],
     f.ARENAS: ["vfEq", "bAFc", "bhQD", "wCAJ", "TiNo"],
@@ -97,6 +98,11 @@ def write_roster(path, skip=()):
         f.ROSTERS: [{"dXSB": 0, "XSWT": 1, "sVRt": 99, "mCcl": 1}, {"dXSB": 1, "XSWT": 3, "sVRt": 39},
                     {"dXSB": 1, "XSWT": 1, "sVRt": 9, "mCcl": 2}],
         f.FREE_AGENTS: [{"XSWT": 2}],
+        f.TEAM_GEAR: [  # Edmonton's
+            {"dXSB": 1, "jJpM": 5, "FccT": 2, "VaOV": 1}, {"dXSB": 1, "jJpM": 5, "TKWL": 12, "VaOV": 2},
+            {"dXSB": 1, "jJpM": 5, "VaOV": 3, "QnCG": 4, "IByh": 5, "CiDJ": 6}, {"dXSB": 1, "jJpM": 5, "VhbR": 1, "VaOV": 7},
+            {"dXSB": 1, "jJpM": 8, "FccT": 4, "VaOV": 8}, {"dXSB": 1, "jJpM": 8, "FccT": 1, "VaOV": 9},
+            {"dXSB": 0, "jJpM": 5, "VaOV": 10}],
         f.TEAMS: [
             {"vfEq": 0, "YmkJ": "Edmonton Oilers", "QNTI": "Edmonton", "xsnn": "EDM", "iIBl": 0, "buDa": 7,
              "ZXmA": 255, "Mqej": 102, "EUWQ": 3},

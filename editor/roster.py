@@ -5,9 +5,10 @@ from collections import Counter
 from datetime import date
 
 from . import fields as f
-from . import gear
+from . import gear, models
 from . import player_form as form
 from .dbfile import DbFile
+from .gamefiles import GEAR_KEYS
 from .overall import estimate
 from .player_form import EditError
 
@@ -55,6 +56,13 @@ def _league_sort(key):
 
 def _color(record, codes):
     return "#" + "".join(f"{record.get_int(code) or 0:02x}" for code in codes)
+
+
+def _brand(name):
+    """The first word of a name in the game's lists, which writes most brands in capitals: VAUGHN V6 is Vaughn.
+    SHER-WOOD is Sherwood in the lists in csv."""
+    word = name.split()[0].replace("SHER-WOOD", "SHERWOOD")
+    return word.title().replace("'S", "'s") if len(word) > 3 and word.isupper() else word
 
 
 def _birth_date(bio):
@@ -259,7 +267,7 @@ class Roster:
         """Everything the page needs to draw the player tabs. `game` has the pictures from the person's own game."""
         pictures = gear.pictures()
         for kind, numbers in {**(game.available() if game else {})}.items():
-            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind != "mask" else numbers
+            pictures[kind] = sorted({*pictures.get(kind, []), *numbers}) if kind not in ("mask", *GEAR_KEYS) else numbers
         groups = {False: f.SKATER_RATINGS, True: f.GOALIE_RATINGS}
         return {
             **{("goalie" if goalie else "skater"): {
@@ -272,9 +280,10 @@ class Roster:
             "lists": {**{name: self._with_new(gear.items(name), pictures.get(form.WORN_PICTURES.get(name))) for name in (
                           "stick", "sticktape", "skate", "tonguestyle", "glove", "helmet", "visorstyle",
                           "visortint", "jerseytuck")},
-                      **self._team_lists(), **self._worn_lists(pictures)},
+                      **self._team_lists(), **self._worn_lists(pictures, game.gear_names() if game else {})},
             "pictures": pictures,
             "textures": {kind: sorted({*numbers, *pictures.get(kind, [])}) for kind, numbers in gear.textures().items()},
+            "models": models.available(),
             "colorZones": {part: len(zones) for part, zones in f.GOALIE_COLORS.items()},
             "faces": sorted(gear.faces()),
             "heads": self._real_heads(pictures),
@@ -290,6 +299,21 @@ class Roster:
         return {"nhlTeams": options(self._nhl_teams()),
                 "juniorTeams": options(t for t in self.teams if t["group"] in f.JUNIOR_LEAGUES)}
 
+    def team_gear(self, team):
+        """The nine colors of a team's gloves and helmets. Variant 0 is the team's default, and rows for one brand
+        only count if there are no others. The kinds a team has no colors for are left out.
+        The table stores Teams.vfEq + 1, like Player Bios."""
+        table = self.db.get_table(f.TEAM_GEAR)
+        rows = [r for r in table.records if r.get_int("dXSB") == team + 1] if table else []
+        found = {}
+        for kind, number in f.TEAM_GEAR_KINDS.items():
+            def rank(r):
+                return r.get_int("FccT") != 0, r.get_int("TKWL") != 0, r.get_int("VhbR"), r.get_int("FccT")
+            best = min((r for r in rows if r.get_int("jJpM") == number), key=rank, default=None)
+            if best:
+                found[kind] = [_color(best, codes) for codes in f.TEAM_GEAR_COLORS]
+        return found
+
     def _nhl_teams(self):
         return [t for t in self.teams if t["id"] <= 30]
 
@@ -303,8 +327,11 @@ class Roster:
         known = {item["value"] for item in items}
         return items + [{"value": n, "label": f"#{n} (not in the lists)"} for n in numbers or [] if n not in known]
 
-    def _worn_lists(self, pictures):
-        """Goalie gear by number, with how many goalies wear it and one of them as a hint."""
+    def _worn_lists(self, pictures, names, own=None):
+        """Goalie gear by name, then what has none by number, with how many goalies wear it and one of them as a hint.
+        `names` are the game's, and `own` the lists in csv, which go first."""
+        if own is None:
+            own = {name: gear.items(name) for name in set(form.WORN_NAMES.values())}
         rows = [(pid, r) for pid, r in self._gear[True].items() if pid in self._bios]
         best = {pid: self._overall(self._goalies.get(pid), 4) or 0 for pid, _ in rows}
         rows.sort(key=lambda row: -best[row[0]])
@@ -318,9 +345,15 @@ class Roster:
             for value, pid in values:
                 example.setdefault(value, self.full_name(pid))
             numbers = set(count) | set(have[name])
-            lists[name] = [{"value": n, "label": f"#{n}" + (
+            named = {n: {"label": label, "brand": _brand(label)}
+                     for n, label in names.get(form.WORN_PICTURES.get(name), {}).items()}
+            named.update((item["value"], item) for item in own.get(form.WORN_NAMES.get(name), []))
+            named = {n: item for n, item in named.items() if n in numbers}
+            lists[name] = [{**item, "value": n, "label": f"{item['label']} (#{n})"}
+                           for n, item in sorted(named.items(), key=lambda pair: (pair[1]["label"].lower(), pair[0]))]
+            lists[name] += [{"value": n, "label": f"#{n}" + (
                 f" ({example[n]})" if count[n] == 1 else f" ({example[n]} and {count[n] - 1} more)" if count[n] else "")}
-                for n in sorted(numbers - {None})]
+                for n in sorted(numbers - set(named) - {None})]
         return lists
 
     def _real_heads(self, pictures):
