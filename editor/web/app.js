@@ -242,6 +242,8 @@ const SECTIONS = {
 let current = "players";
 /** Per section: its list, filter values, open tab and selected row. Kept while you switch. */
 let views = {};
+/** How the lists looked before they were read again, until each is shown again. */
+let remembered = {};
 
 function makeView(name) {
   const section = SECTIONS[name];
@@ -250,6 +252,12 @@ function makeView(name) {
     label: section.label, sort: section.sort,
     onSelect: (row) => { view.row = row; showDetail(); },
   });
+  const old = remembered[name];
+  delete remembered[name];
+  if (old) {
+    Object.assign(view, { values: old.values, tab: old.tab, row: section.rows().find((r) => r.key === old.key) || null });
+    Object.assign(view.list, { sort: old.sort, descending: old.descending, selected: view.row?.key ?? null });
+  }
   const search = el("input", {
     type: "search", placeholder: "Search", "aria-label": `Search ${section.label.toLowerCase()}`,
     oninput: (e) => { view.values.q = e.target.value; applyFilters(name); },
@@ -260,6 +268,12 @@ function makeView(name) {
   view.controls = [search, ...section.filters().map((f) => el("select", {
     "aria-label": f.all, onchange: (e) => { view.values[f.name] = e.target.value; applyFilters(name); },
   }, el("option", { value: "" }, f.all), f.options.map(([value, label]) => el("option", { value }, label))))];
+  search.value = view.values.q || "";
+  section.filters().forEach((f, i) => {
+    const select = view.controls[i + 1];
+    select.value = view.values[f.name] || "";
+    if (select.selectedIndex < 0) select.value = view.values[f.name] = ""; // a league that is gone
+  });
   return view;
 }
 
@@ -405,6 +419,7 @@ async function loadRoster() {
   setUnsaved(state.unsaved);
   $("save").hidden = $("save-as").hidden = $("career-tool").hidden = !db;
   views = {};
+  remembered = {};
   $("file").textContent = state.file ? state.file.path : "";
   document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
   $("start").hidden = Boolean(db);
@@ -475,12 +490,20 @@ async function reloadLists(name = current, id = views[name]?.row?.item.id) {
   db = prepare(index);
   schema = lists;
   sheet = null;
-  const tab = views[name]?.tab;
+  for (const [key, view] of Object.entries(views)) {
+    const { sort, descending } = view.list;
+    remembered[key] = { values: view.values, tab: view.tab, key: view.row?.key, sort, descending };
+  }
   views = {};
-  const item = db[SECTIONS[name].one].get(id);
-  if (!item) return showSection(name);
-  goTo(name, item);
-  if (tab) { views[name].tab = tab; showDetail(); }
+  await showSection(name);
+  // The filters stay as they are, even if they hide the one to show. Its details are shown anyway.
+  const view = views[name];
+  if (!view || id === undefined || view.row?.item.id === id) return;
+  const wanted = (r) => r.item.id === id;
+  view.row = view.list.rows.find(wanted) || SECTIONS[name].rows().find(wanted) || view.row;
+  view.list.selected = view.row?.key ?? null;
+  view.list.reveal();
+  showDetail();
 }
 
 let opening = false;
