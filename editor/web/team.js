@@ -134,6 +134,7 @@ function teamJerseys(t) {
     return [
       el("div", { class: "row-buttons" },
         el("button", { type: "button", "data-focus": "add", onclick: () => addJersey(page, t) }, "Add jersey…"),
+        el("button", { type: "button", "data-focus": "previews", onclick: (event) => makePreviews(page, event.currentTarget) }, "Make menu pictures…"),
         el("span", { class: "quiet" }, isStorage ? `${number(jerseys.length)} jerseys that no team uses are kept on this team.`
           : `${jerseys.length} ${jerseys.length === 1 ? "jersey" : "jerseys"}, in the order the game lists them.`)),
       problem && el("p", { class: "warn" }, "The game's own teams have one Home and one Away jersey marked Default, and no others."),
@@ -196,7 +197,9 @@ function artBox(page, what, numbers, title) {
         return el("section", { class: "art-group", "aria-label": title }, el("div", { class: "row-buttons" },
           el("strong", {}, title), el("span", { class: "quiet" }, some[0].file),
           el("button", { type: "button", "aria-label": `Copy ${title.toLowerCase()} from another uniform`, "data-focus": `art:${id}:${some[0].key}:copy`,
-            onclick: () => copyPiece(page, numbers, some[0], title) }, "Copy from another uniform…")), tiles(some));
+            onclick: () => copyPiece(page, numbers, some[0], title) }, "Copy from another uniform…"),
+          some[0].key === "uniformmenu" && el("button", { type: "button", "data-focus": `art:${id}:make`, title: "Draws the jersey's textures on a player, with Blender",
+            onclick: (event) => makePreviews(page, event.currentTarget, numbers) }, "Make from textures")), tiles(some));
       }));
     } catch (error) {
       showProblem(error);
@@ -240,6 +243,68 @@ async function copyPiece(page, numbers, slot, title) {
   } catch (error) {
     showProblem(error);
   }
+}
+
+/** Makes the menu pictures of jerseys from their textures. It asks which, unless it's for `only` one and all is ready. */
+async function makePreviews(page, button, only) {
+  button.disabled = true;
+  try {
+    const found = await api(`/api/previews/${page.id}`);
+    const chosen = only && found.blender && found.scene && found.jerseys[only] ? [only] : await choosePreviews(page, found, only);
+    if (!chosen?.length) return;
+    note(chosen.length === 1 ? "Drawing the menu picture in Blender…" : `Drawing ${chosen.length} menu pictures in Blender…`);
+    const { made, problems } = await api("/api/previews", { jerseys: chosen });
+    schema = await api("/api/schema");
+    pictureRound++;
+    const failed = Object.entries(problems);
+    showProblem(failed.length ? new Error(failed.map(([key, text]) => `jersey_${key}: ${text}`).join(" ")) : null);
+    note(made.length === 1 ? `${made[0].replaced ? "Replaced" : "Added"} ${made[0].file} in your mod folder.`
+      : made.length ? `Put ${made.length} menu pictures in your mod folder.` : "");
+    if (teamSheet === page) page.build();
+  } catch (error) {
+    note("");
+    showProblem(error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** Asks which jerseys get a new menu picture, and for Blender and the scene. Gives their numbers, or null. */
+function choosePreviews(page, found, only) {
+  return new Promise((resolve) => {
+    let chosen = null;
+    const jerseys = [...new Map(page.data.jerseys.map((j) => [jerseyKey(j), j]))].filter(([key]) => !only || key === only);
+    const boxes = jerseys.map(([key, j]) => {
+      const from = found.jerseys[key];
+      // Those with the original game's textures already have its picture.
+      const input = el("input", { type: "checkbox", value: key, disabled: !from, checked: Boolean(from) && (from === "mod" || key === only), onchange: () => draw() });
+      return el("label", { class: "preview-choice" }, input, el("span", { class: "gear-jersey" }, pictureOf("jersey", key) || ""),
+        el("span", {}, jerseyName(page, j), el("span", { class: "quiet" }, key)),
+        el("span", { class: "quiet" }, { mod: "Textures from your mod", original: "Textures from the original game" }[from] || "No jersey texture in your game files"));
+    });
+    const picked = () => boxes.map((b) => b.querySelector("input")).filter((input) => input.checked).map((input) => input.value);
+    const tools = el("div", { class: "preview-tools" });
+    const go = el("button", { type: "button", class: "main", onclick: () => { chosen = picked(); node.close(); } }, "Make pictures");
+    const tool = (kind, label, missing) => el("div", { class: "row-buttons" }, el("strong", {}, label),
+      el("span", { class: found[kind] ? "quiet" : "warn" }, found[kind] || missing),
+      el("button", { type: "button", "aria-label": `Choose ${label}`, onclick: async () => {
+        try { Object.assign(found, await api(`/api/previews/choose/${kind}`, {})); } catch (error) { showProblem(error); }
+        draw();
+      } }, "Choose…"));
+    const draw = () => {
+      tools.replaceChildren(tool("blender", "Blender", "Not found. The pictures need Blender 5.2 or newer."),
+        tool("scene", "Scene", "Not found. It's the .blend file in the Jersey Preview Creator folder."));
+      go.disabled = !(found.blender && found.scene && picked().length);
+    };
+    const node = el("dialog", { class: "wide", "aria-label": "Make menu pictures", onclose: () => { node.remove(); resolve(chosen); } },
+      el("h2", {}, "Make menu pictures"),
+      el("p", {}, "Each picture is drawn from the jersey's own textures and replaces the one in your mod folder. The first old one is kept as a .bak file."),
+      el("div", { class: "results" }, boxes), tools,
+      el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => node.close() }, "Cancel"), go));
+    draw();
+    document.body.append(node);
+    node.showModal();
+  });
 }
 
 function artTile(page, id, numbers, slot, refill) {

@@ -84,6 +84,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Logos and menu pictures have to keep their size. They can be 32-bit, 24-bit or DXT, and are stored as 32-bit.
 - The other textures can be any size with the same shape, up to 4096, such as 2048 × 2048 for a jersey. They need the format shown under them and mipmaps.
 - If neither game has a file for a jersey's numbers yet, importing makes one from the closest jersey. The other textures in it are still that jersey's until you import those too.
+- Make from textures draws the jersey's menu picture from its color, shine and folds, and puts it in the mod. Make menu pictures… at the top of the tab does it for several jerseys at once. It needs Blender 5.2 or newer and the scene from the Jersey Preview Creator (`NHL_Legacy_Jersey Preview Generator.blend`). The editor looks for that folder inside its own folder and beside it, and asks if it isn't there.
 - Copy from another uniform… replaces one of those files with the one from another of the team's uniforms, with every texture in it.
 - PS3 only.
 

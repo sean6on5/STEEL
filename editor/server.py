@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, career_tool, fhm_import, gear, images, masks, models, teamart
+from . import APP_NAME, arena_data, arenas, career_tool, fhm_import, gear, images, masks, models, preview, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -79,6 +79,7 @@ class Editor:
         self.dds_folder = ""  # where the last .dds was
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
         self.lock = threading.RLock()
+        self.drawing = threading.Lock()
         self.game = None
         self.read_game()
 
@@ -351,6 +352,63 @@ class Editor:
             finally:
                 self.read_game()
         return {"done": True, "file": os.path.basename(path), "replaced": replaced}
+
+    # ── Menu pictures made from textures ───────────────────────────────────
+
+    def preview_tools(self):
+        """Where Blender and the scene are: what the person chose, or else what is found."""
+        return {"blender": self.settings.tool("blender") or preview.find_blender(),
+                "scene": self.settings.tool("scene") or preview.find_scene()}
+
+    def choose_preview_tool(self, kind):
+        titles = {"blender": "Choose blender.exe", "scene": "Choose the Blender scene, NHL_Legacy_Jersey Preview Generator.blend"}
+        if kind not in titles:
+            raise LookupError
+        path = self.picker(f"open-{kind}", os.path.dirname(self.preview_tools()[kind] or ""), titles[kind])
+        if path:
+            self.settings.set_tool(kind, os.path.abspath(path))
+        return self.preview_tools()
+
+    def previews(self, team):
+        """A team's jerseys, with the game that each one's texture is from, or None."""
+        with self.lock:
+            self.read_game()
+            jerseys = [(j["cut"], j["art"], j["variant"]) for j in self.open_roster().team_data.page(team)["jerseys"]]
+            path = teamart.find("uniformjersey", (0, 0, 0)).path
+            found = {numbers: self.game.texture_file(path.format(*numbers)) for numbers in jerseys}
+        return {"jerseys": {"_".join(map(str, numbers)): file and file[0] for numbers, file in found.items()},
+                **self.preview_tools()}
+
+    def make_previews(self, jerseys):
+        """Draws the menu pictures of jerseys, given as (cut, art, variant), and puts them in the mod."""
+        tools = self.preview_tools()
+        if not tools["blender"]:
+            raise EditError("Blender wasn't found on this computer. Install it from blender.org, or choose its blender.exe.")
+        if not tools["scene"]:
+            raise EditError("Choose the Blender scene from the Jersey Preview Creator first.")
+        with self.lock:
+            self.read_game()
+            game = self.game
+        if not game.roots.get("mod"):
+            raise FolderError(game.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
+        with self.drawing:  # it takes a while, and the rest of the editor keeps working
+            try:
+                made, problems = preview.draw(game, jerseys, **tools)
+            except preview.PreviewError as ex:
+                raise EditError(str(ex)) from ex
+        files = []
+        with self.lock:
+            self.read_game()  # the mod may have changed since
+            try:
+                for numbers, dds in made.items():
+                    try:
+                        path, replaced, _ = teamart.put(self.game, preview.MENU, numbers, dds)
+                        files.append({"file": os.path.basename(path), "replaced": replaced})
+                    except (images.ImageError, FolderError, SaveError) as ex:
+                        problems[numbers] = str(ex)
+            finally:
+                self.read_game()
+        return {"made": files, "problems": {"_".join(map(str, numbers)): text for numbers, text in problems.items()}}
 
     def team_look(self, team, source, keep):
         """What there is to copy from another team."""
@@ -726,6 +784,8 @@ def make_server(editor, port=0):
                     return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
+                case ["previews", team]:
+                    return editor.previews(int(team))
                 case ["jerseys"]:
                     return editor.all_jerseys()
                 case ["team-gear", team]:
@@ -778,6 +838,12 @@ def make_server(editor, port=0):
                     return work(key, [int(n) for n in numbers.split("_")])
                 case ["art", "copy", key, numbers] if re.fullmatch(NUMBERS, numbers) and re.fullmatch(NUMBERS, body["from"]):
                     return editor.copy_art(key, *([int(n) for n in one.split("_")] for one in (body["from"], numbers)))
+                case ["previews", "choose", kind]:
+                    return editor.choose_preview_tool(kind)
+                case ["previews"]:
+                    if not body["jerseys"] or not all(re.fullmatch(r"[0-9]{1,6}(?:_[0-9]{1,6}){2}", key) for key in body["jerseys"]):
+                        raise ValueError
+                    return editor.make_previews([tuple(map(int, key.split("_"))) for key in dict.fromkeys(body["jerseys"])])
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
             with editor.lock:

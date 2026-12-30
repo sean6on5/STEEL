@@ -359,6 +359,14 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 .art-picture { display: grid; place-items: center; height: 128px; background: repeating-conic-gradient(#777 0 25%, #999 0 50%) 0 0 / 16px 16px; }
 .art-picture img { display: block; max-width: 100%; max-height: 128px; }
 
+/* The jerseys that get a new menu picture. */
+.preview-choice { display: grid; grid-template-columns: auto 40px minmax(140px, 1fr) minmax(0, 2fr); align-items: center; gap: 10px; min-height: 48px; padding: 2px 4px; }
+.preview-choice .quiet { font-size: 12px; }
+.preview-choice span > .quiet { display: block; }
+.preview-tools { display: grid; gap: 6px; margin: 12px 0; }
+.preview-tools span { overflow-wrap: anywhere; min-width: 0; flex: 1; }
+.preview-tools strong { width: 64px; }
+
 /* Copying the look of another team */
 .look-body { overflow: auto; display: grid; gap: 12px; }
 .look { display: grid; gap: 12px; }
