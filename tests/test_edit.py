@@ -90,6 +90,24 @@ class EditTest(unittest.TestCase):
         with self.assertRaises(EditError):
             self.roster.edit(100, {"jersey:2": 5})
 
+    @staticmethod
+    def shown_styles(roster):
+        return {(pid, team): row.get_int("QgFs") for (pid, team), row in roster.places().items()}
+
+    def test_a_style_reaches_the_rows_the_game_shows(self):
+        self.assertFalse(self.roster.db.dirty)
+        self.roster.edit(100, {"style": 8})
+        self.roster.edit(300, {"style": 2})
+        after = self.reopened()
+        self.assertEqual(self.shown_styles(after), {(100, 0): 8, (100, 1): 8, (300, 1): 2})
+        self.assertFalse(after.db.dirty)
+
+    def test_old_styles_on_teams_are_corrected_when_opened(self):
+        self.roster.places()[100, 1].set("QgFs", "9")
+        after = self.reopened()
+        self.assertEqual(self.shown_styles(after)[100, 1], 6)
+        self.assertTrue(after.db.dirty)
+
     def test_numbers_and_captains_of_a_team(self):
         def on(team, roster=self.roster):
             return {m["player"]: (m["jersey"], m["captaincy"]) for m in roster.memberships if m["team"] == team}
