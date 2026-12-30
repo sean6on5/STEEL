@@ -76,7 +76,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - If other teams or arenas use the same art ID, this one first gets an unused number, and they stay as they are.
 - A jersey keeps its variant number, and replaces this team's jersey with that number unless you choose to keep them all. Numbers of other teams' jerseys, stored jerseys and any other files in your mod are never reused. If a copied jersey was the default Home or Away, it becomes this team's default too.
 - The tunnel, spotlight, center line, bounce map, power ring and puck only get the other team's number, so both use the same file.
-- The building brings its crowd, lights and helmet reflections with it. Ads on the boards are part of the building, so change them afterwards on the arena's Textures tab.
+- The building brings its lights and helmet reflections with it. Crowd data is where the fans sit, in `crowd_[number].cwd` and `crowd_[number].dat`. Copy it with the building, or on its own if an earlier copy missed it. If your game files have only one of the two or none, the window says so. Ads on the boards are part of the building, so change them afterwards on the arena's Textures tab.
 - Files are written right away. The rest is part of the roster, so save to keep it.
 
 **Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
