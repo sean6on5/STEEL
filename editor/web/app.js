@@ -7,7 +7,7 @@ const POSITIONS = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defensem
 const FEW = 60;  // lists up to this long are always drawn whole
 const ROW = 24; // row height in pixels, the same as --row in style.css
 
-let state = { file: null, recent: [], unsaved: [] };
+let state = { file: null, recent: [], projects: [], project: null, unsaved: [] };
 let db = null;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -481,17 +481,26 @@ async function loadRoster() {
   views = {};
   remembered = {};
   deal = null;
-  $("file").textContent = state.file ? state.file.path : "";
-  document.title = state.file ? `${state.file.name} - ${APP_NAME}` : APP_NAME;
+  showFile();
   $("start").hidden = Boolean(db);
   $("editor").hidden = !db;
   if (db) return showSection("players");
-  $("start").replaceChildren(...(state.recent.length ? [
-    el("h1", {}, "Recent rosters"),
-    el("ul", {}, state.recent.map((r) => el("li", {},
+  const recent = state.recent.filter((r) => !state.projects.some((p) => p.roster === r.path));
+  $("start").replaceChildren(el("h1", {}, "Projects"), projectList(), ...(recent.length ? [
+    el("h1", {}, state.projects.length ? "Other recent rosters" : "Recent rosters"),
+    el("ul", {}, recent.map((r) => el("li", {},
       el("button", { type: "button", class: "link", title: r.path, onclick: () => openRoster(r.path) }, r.name),
       el("span", {}, r.folder)))),
-  ] : ["Open a roster .db file to start."]), el("h1", {}, "Game files"), gameFolders());
+  ] : []), el("h1", {}, "Game files"), gameFolders());
+}
+
+/** The open file and project in the header and the window's title. */
+function showFile() {
+  const project = state.projects.find((p) => p.id === state.project);
+  $("project").hidden = !state.file;
+  $("project").textContent = project ? `Project: ${project.name}` : "Projects…";
+  $("file").textContent = state.file ? state.file.path : "";
+  document.title = [project?.name, state.file?.name, APP_NAME].filter(Boolean).join(" - ");
 }
 
 // ── The person's own game ──────────────────────────────────────────────────
@@ -504,6 +513,8 @@ function gameFolders(changed = () => {}) {
   let wrong = null; // a folder that was refused
   const draw = () => node.replaceChildren(
     el("p", {}, "Player cards, equipment and league names come from your mod, and from the original game where your mod has none. "
+      + (state.project ? "The mod folder is this project's own, and all projects share the original game. "
+        : state.projects.length ? "Each project has its own mod folder. The one here is for rosters that aren't in a project. " : "")
       + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that masks you import and texts you change are saved in your mod."),
     ...state.folders.map(({ kind, path, problem, found }) => {
       if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
@@ -520,7 +531,7 @@ function gameFolders(changed = () => {}) {
     wrong = null;
     try {
       const answer = await api(`/api/folder/${kind}`, path === undefined ? {} : { path });
-      state.folders = answer.folders;
+      Object.assign(state, { folders: answer.folders, projects: answer.projects });
       if (answer.chosen) await changed();
     } catch (error) {
       wrong = { kind, path, message: error.message };
@@ -544,6 +555,13 @@ async function changeFolders() {
   await dialog("Game files", gameFolders(() => reloadLists()), [{ label: "Done", main: true, give: () => true }], { wide: true, only: true });
 }
 $("game-files").addEventListener("click", changeFolders);
+
+/** The same projects while a roster is open. */
+$("project").addEventListener("click", async () => {
+  await queue;
+  const body = projectList(() => body.closest("dialog").close());
+  await dialog("Projects", body, [{ label: "Done", main: true, give: () => true }], { wide: true, only: true });
+});
 
 /** Gets the lists again, and shows one player, team or arena: the one on screen, or a player that was just added. */
 async function reloadLists(name = current, id = views[name]?.row?.item.id) {
@@ -572,7 +590,8 @@ async function reloadLists(name = current, id = views[name]?.row?.item.id) {
 
 let opening = false;
 
-async function openRoster(path, discard = false) {
+/** Opens a roster, or with `project` the one of that project. Without either it asks for a file. */
+async function openRoster(path, discard = false, project = null) {
   if (opening) return;
   opening = true;
   $("open").disabled = true;
@@ -580,9 +599,13 @@ async function openRoster(path, discard = false) {
   let ask = false;
   try {
     await queue;
-    const result = path ? await api("/api/open", { path, discard }) : await api("/api/pick", { discard });
+    const result = project ? await api(`/api/project/${project}/open`, { discard }) : path ? await api("/api/open", { path, discard }) : await api("/api/pick", { discard });
     state = result;
-    if (result.opened) await loadRoster();
+    if (result.opened) {
+      await loadRoster();
+      const mod = state.project && state.folders.find((f) => f.kind === "mod");
+      if (mod?.problem) showProblem(new Error(`This project's mod folder can't be used now: ${mod.problem}`));
+    }
   } catch (error) {
     if (error.confirm) ask = true;
     else showProblem(error);
@@ -595,7 +618,7 @@ async function openRoster(path, discard = false) {
     { label: "Save", main: true, give: () => "save" },
     { label: "Don't save", give: () => "discard" },
   ]);
-  if (answer === "discard" || (answer === "save" && await save())) await openRoster(path, true);
+  if (answer === "discard" || (answer === "save" && await save())) await openRoster(path, true, project);
 }
 
 /** Saves everything that changed. Returns whether it worked. */
@@ -626,9 +649,8 @@ async function saveAs() {
     if (!result.saved) return;
     Object.assign(state, result);
     setUnsaved(result.unsaved);
-    $("file").textContent = state.file.path;
-    document.title = `${state.file.name} - ${APP_NAME}`;
-    note(`Saved ${state.file.name}.`);
+    showFile();
+    note(`Saved ${state.file.name}.${state.project ? " The project opens this file from now on." : ""}`);
   } catch (error) {
     showProblem(error);
   }

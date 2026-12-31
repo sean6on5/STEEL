@@ -1,4 +1,4 @@
-"""Remembers recently opened rosters, the career stats file and the game folders between runs."""
+"""Remembers projects, recently opened rosters, the career stats file and the game folders between runs."""
 
 import json
 import os
@@ -14,28 +14,63 @@ def _default_path():
     return Path(base) / APP_NAME / "settings.json"
 
 
+PARTS = ("roster", "mod", "career")  # the files of a project
+
+
+def _texts(value):
+    """The entries of a stored {name: path} that make sense."""
+    return {key: path for key, path in value.items() if isinstance(path, str)} if isinstance(value, dict) else {}
+
+
 class Settings:
     def __init__(self, path=None):
         self.path = Path(path) if path else _default_path()
+        self._recent, self._career, self._folders, self._tools, self._projects = [], None, {}, {}, []
+        self._read()
+
+    def _read(self):
+        """Takes what is in the file. Done before each change too, as another window may have saved something."""
         try:
             stored = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            stored = {}
+            return
         stored = stored if isinstance(stored, dict) else {}
-        recent, career = stored.get("recent"), stored.get("career")
+        recent, career, projects = stored.get("recent"), stored.get("career"), stored.get("projects")
         self._recent = [p for p in recent if isinstance(p, str)] if isinstance(recent, list) else []
         self._career = career if isinstance(career, str) else None
-        folders = stored.get("folders")
-        self._folders = {kind: path for kind, path in folders.items() if isinstance(path, str)} if isinstance(
-            folders, dict) else {}
-        tools = stored.get("tools")
-        self._tools = {kind: path for kind, path in tools.items() if isinstance(path, str)} if isinstance(tools, dict) else {}
+        self._folders = _texts(stored.get("folders"))
+        self._tools = _texts(stored.get("tools"))
+        self._projects = [{part: "" for part in PARTS} | _texts(p) for p in projects
+                          if {"id", "name", "roster"} <= _texts(p).keys()] if isinstance(projects, list) else []
+
+    # ── Projects ───────────────────────────────────────────────────────────
+
+    def projects(self):
+        """The mods the person works on: {"id", "name", "roster", "mod", "career"}. The last two can be empty."""
+        return [dict(p) for p in self._projects]
+
+    def put_project(self, project):
+        """Adds a project, or replaces the one with its ID. Returns whether that could be stored."""
+        self._read()
+        if any(p["id"] == project["id"] for p in self._projects):
+            self._projects = [dict(project) if p["id"] == project["id"] else p for p in self._projects]
+        else:
+            self._projects = [*self._projects, dict(project)]
+        return self._write()
+
+    def remove_project(self, number):
+        self._read()
+        self._projects = [p for p in self._projects if p["id"] != number]
+        return self._write()
+
+    # ── The rest ───────────────────────────────────────────────────────────
 
     def recent(self):
         """Recently opened rosters that still exist."""
         return [p for p in self._recent if os.path.isfile(p)]
 
     def add_recent(self, path):
+        self._read()
         self._recent = [path] + [p for p in self._recent if p != path]
         del self._recent[MAX_RECENT:]
         self._write()
@@ -45,6 +80,7 @@ class Settings:
         return self._career if self._career and os.path.isfile(self._career) else None
 
     def set_career(self, path):
+        self._read()
         self._career = path
         self._write()
 
@@ -53,6 +89,7 @@ class Settings:
         return dict(self._folders)
 
     def set_folder(self, kind, path):
+        self._read()
         self._folders = {**self._folders, kind: path} if path else {
             k: p for k, p in self._folders.items() if k != kind}
         self._write()
@@ -63,14 +100,19 @@ class Settings:
         return path if path and os.path.isfile(path) else None
 
     def set_tool(self, kind, path):
+        self._read()
         self._tools = {**self._tools, kind: path}
         self._write()
 
     def _write(self):
+        """Returns whether it worked. Mostly that's a convenience, so it never blocks opening a roster."""
+        text = json.dumps({"recent": self._recent, "career": self._career, "folders": self._folders,
+                           "tools": self._tools, "projects": self._projects}, indent=2)
+        beside = self.path.with_name(self.path.name + ".new")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(
-                {"recent": self._recent, "career": self._career, "folders": self._folders,
-                 "tools": self._tools}, indent=2), encoding="utf-8")
+            beside.write_text(text, encoding="utf-8")
+            os.replace(beside, self.path)  # so a crash can't leave half a file
         except OSError:
-            pass  # a convenience, so never block opening a roster
+            return False
+        return True

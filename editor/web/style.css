@@ -42,6 +42,16 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding
 #start ul + h1 { margin-top: 24px; }
 #start li { padding: 4px 0; }
 #start li span { margin-left: 8px; color: var(--quiet); }
+#start .projects + h1, #start .folders + h1 { margin-top: 24px; }
+.projects { display: grid; gap: 8px; max-width: 860px; }
+.projects p { margin: 0; }
+.projects > button { justify-self: start; }
+.project { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--window); border: 1px solid var(--edge); }
+.project.open { background: var(--select); border-color: var(--select-edge); }
+.project > div { flex: 1; min-width: 0; }
+.project .link { font-size: 16px; font-weight: 600; }
+.project .link:disabled { color: inherit; opacity: 1; text-decoration: none; }
+.project p { overflow-wrap: anywhere; }
 #editor { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px; }
 
 .tabs { display: flex; flex: none; flex-wrap: wrap; }

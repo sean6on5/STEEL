@@ -37,7 +37,7 @@ def main():
     elif mode == "folder":
         path = filedialog.askdirectory(title=name, parent=root, initialdir=start or None, mustexist=True)
     else:
-        path = filedialog.askopenfilename(title="Open roster", **options)
+        path = filedialog.askopenfilename(title=name or "Open roster", **options)
     root.destroy()
     sys.stdout.buffer.write((path or "").encode("utf-8"))
 

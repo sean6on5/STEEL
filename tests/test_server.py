@@ -215,6 +215,94 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, answer["rows"]["season"], answer["unsaved"]), (200, [], ["nhlng.db"]))
         self.assertEqual(Settings(self.settings_path).career(), career)
 
+    def make_projects(self):
+        """Two mods with a roster, mod folder and career stats each. The first is in the settings, as before projects."""
+        files = {}
+        for name in ("classic", "ncaa"):
+            (self.folder / name / "mod/fe").mkdir(parents=True)
+            files[name] = {"roster": str(write_roster(self.folder / name / "Roster.db")), "mod": str(self.folder / name / "mod"),
+                           "career": str(write_career_file(self.folder / name / "nhlng.db"))}
+        return files["classic"], files["ncaa"]
+
+    def test_projects(self):
+        classic, ncaa = self.make_projects()
+        self.post("/api/folder/original", {"path": ncaa["mod"]})
+        self.post("/api/folder/mod", {"path": classic["mod"]})
+        self.post("/api/open", {"path": classic["roster"]})
+        self.post("/api/career-file", {"path": classic["career"]})
+        self.post("/api/player/100", {"changes": {"first": "Bo"}})
+        # What is open becomes a project, with its unsaved changes.
+        first = self.post("/api/project", {"name": " Classic ", **classic})[1]
+        self.assertEqual((first["project"], first["reopen"], first["unsaved"]), (first["saved"], False, ["Roster.db"]))
+        second = self.post("/api/project", {"name": "NCAA", **ncaa})[1]
+        self.assertEqual((second["project"], second["reopen"]), (first["saved"], True))
+
+        status, answer = self.post(f"/api/project/{second['saved']}/open", {})
+        self.assertEqual((status, answer["confirm"]), (409, True))
+        self.post("/api/save", {})
+        answer = self.post(f"/api/project/{second['saved']}/open", {})[1]
+        self.assertEqual((answer["file"]["path"], answer["folders"][0]["path"], answer["career"], answer["project"]),
+                         (ncaa["roster"], ncaa["mod"], ncaa["career"], second["saved"]))
+        self.assertEqual(answer["folders"][1]["path"], ncaa["mod"])  # the original is shared
+        self.assertEqual(self.json("GET", "/api/career/100")[1]["file"]["path"], ncaa["career"])
+        # Opening the file opens its project.
+        answer = self.post("/api/open", {"path": classic["roster"]})[1]
+        self.assertEqual((answer["project"], answer["folders"][0]["path"]), (first["saved"], classic["mod"]))
+        self.assertEqual([p["name"] for p in Settings(self.settings_path).projects()], ["Classic", "NCAA"])
+
+    def test_files_chosen_in_a_project_are_its_own(self):
+        classic, ncaa = self.make_projects()
+        self.post("/api/folder/mod", {"path": classic["mod"]})
+        number = self.post("/api/project", {"name": "NCAA", "roster": ncaa["roster"]})[1]["saved"]
+        self.assertEqual(self.post(f"/api/project/{number}/open", {})[1]["folders"][0]["path"], "")
+        self.assertIsNone(self.json("GET", "/api/career/100")[1]["file"])
+        self.post("/api/folder/mod", {"path": ncaa["mod"]})
+        self.post("/api/career-file", {"path": ncaa["career"]})
+        self.picked = str(self.folder / "ncaa/New.db")
+        self.post("/api/save-as", {})
+        project = Settings(self.settings_path).projects()[0]
+        self.assertEqual((project["roster"], project["mod"], project["career"]), (self.picked, ncaa["mod"], ncaa["career"]))
+        self.assertEqual((Settings(self.settings_path).folders(), Settings(self.settings_path).career()),
+                         ({"mod": classic["mod"]}, None))
+        # A roster outside it uses the settings' own folder.
+        answer = self.post("/api/open", {"path": classic["roster"]})[1]
+        self.assertEqual((answer["project"], answer["folders"][0]["path"]), (None, classic["mod"]))
+
+    def test_change_and_remove_a_project(self):
+        classic, ncaa = self.make_projects()
+        number = self.post("/api/project", {"name": "Classic", **classic})[1]["saved"]
+        for wrong in ({"name": ""}, {"name": "CLASSIC"}, {"roster": ""}, {"roster": classic["roster"] + "x"},
+                      {"mod": str(self.folder)}, {"career": ncaa["roster"]}):
+            self.assertEqual(self.post("/api/project", {"name": "NCAA", **ncaa, **wrong})[0], 422, wrong)
+        self.post(f"/api/project/{number}/open", {})
+        self.post("/api/player/100", {"changes": {"first": "Bo"}})
+        change = {"id": number, "name": "Renamed", **classic}
+        self.assertFalse(self.post("/api/project", change)[1]["reopen"])
+        self.assertEqual(self.post("/api/project", {**change, "mod": ncaa["mod"]})[0], 422)  # changes aren't saved
+        self.post("/api/save", {})
+        self.assertTrue(self.post("/api/project", {**change, "mod": ncaa["mod"]})[1]["reopen"])
+        # Nothing about the open files changes when their project is removed.
+        answer = self.post(f"/api/project/{number}/remove", {})[1]
+        self.assertEqual((answer["projects"], answer["project"], answer["folders"][0]["path"], answer["career"]),
+                         ([], None, ncaa["mod"], classic["career"]))
+        self.assertTrue(Path(classic["roster"]).is_file())
+        self.assertEqual(self.post(f"/api/project/{number}/open", {})[0], 422)
+
+    def test_a_project_whose_roster_is_gone(self):
+        classic, ncaa = self.make_projects()
+        number = self.post("/api/project", {"name": "NCAA", **ncaa})[1]["saved"]
+        self.post("/api/open", {"path": classic["roster"]})
+        Path(ncaa["roster"]).unlink()
+        self.assertEqual(self.json("GET", "/api/state")[1]["projects"][0]["away"], ["roster"])
+        self.assertEqual(self.post(f"/api/project/{number}/open", {})[0], 422)
+        self.assertEqual(self.json("GET", "/api/state")[1]["file"]["path"], classic["roster"])
+
+    def test_two_windows_keep_each_others_projects(self):
+        one, two = Settings(self.settings_path), Settings(self.settings_path)
+        one.put_project({"id": "a", "name": "A", "roster": "a.db", "mod": "", "career": ""})
+        two.add_recent("b.db")
+        self.assertEqual([p["name"] for p in Settings(self.settings_path).projects()], ["A"])
+
     def test_save_as(self):
         self.post("/api/open", {"path": self.roster})
         self.post("/api/player/100", {"changes": {"first": "Copy"}})
