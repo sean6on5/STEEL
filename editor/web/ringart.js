@@ -53,6 +53,7 @@ const RingArt = (() => {
     ["logo", "Logo"],
     ["both", "Logo and text"],
   ];
+  // Family, name in the list and weight. One without a bold of its own can be another family with thicker lines.
   const FONTS = [
     ["Source Sans 3", "Arena (like the original)", 800],
     ["Anton", "Anton", 400],
@@ -60,6 +61,7 @@ const RingArt = (() => {
     ["Saira Condensed", "Saira Condensed", 800],
     ["Russo One", "Russo One", 400],
     ["Graduate", "Varsity", 400],
+    ["Varsity Bold", "Varsity Bold", 400, "Graduate", 1.5],
     ["Press Start 2P", "Retro pixel", 400],
     ["*", "Installed font…", 700],
   ];
@@ -173,12 +175,12 @@ const RingArt = (() => {
     const f = FONTS.find((f) => f[0] === t.font) || FONTS[0];
     return f[0] === "*"
       ? [`"${(t.cfont || "Impact").replace(/["\\]/g, "")}",Impact,sans-serif`, 700]
-      : [`"${f[0]}",sans-serif`, f[2]];
+      : [`"${f[3] || f[0]}",sans-serif`, f[2], f[4] || 0];
   }
   const meas = mk(1, 1).getContext("2d");
   /* Build the pieces of one ring: words, letters or a logo, each with its own little canvas and its place in the line */
   function pieces(t, r, logo, col, letters) {
-    const [fam, wt] = fontOf(t),
+    const [fam, wt, thick = 0] = fontOf(t),
       out = [];
     let x = 0;
     const big = r.anim === "giant" || r.anim === "scrollU" || r.anim === "scrollD";
@@ -209,8 +211,9 @@ const RingArt = (() => {
         .split(/\s+/)
         .filter(Boolean);
       meas.font = `${wt} 100px ${fam}`;
+      meas.letterSpacing = `${thick * 2.5}px`; // room for the thicker lines
       const cap = meas.measureText("H").actualBoundingBoxAscent || 70,
-        fs = 2100 / cap,
+        fs = (2100 - thick * 100) / cap,
         cs = fs / 100,
         sp = Math.max(4, meas.measureText(" ").width * cs);
       let dim = false;
@@ -240,20 +243,31 @@ const RingArt = (() => {
             g = c.getContext("2d");
           g.scale(Q, Q);
           g.font = `${wt} ${fs}px ${fam}`;
+          g.letterSpacing = `${thick * 2.5 * cs}px`;
           g.textBaseline = "alphabetic";
           g.lineJoin = "round";
-          const by = 22 + 10.5;
+          const by = 22 + 10.5 - thick / 2;
           g.shadowColor = "rgba(0,0,0,.65)";
           g.shadowBlur = 3 * Q;
           g.shadowOffsetX = g.shadowOffsetY = 1 * Q;
           if (t.line) {
-            g.lineWidth = 3.2;
+            g.lineWidth = 3.2 + thick;
             g.strokeStyle = col.outline;
             g.strokeText(ch, p, by);
             g.shadowColor = "transparent";
           }
-          g.fillStyle = col.text;
-          g.fillText(ch, p, by);
+          const fill = (g, color) => {
+            if (thick) {
+              g.lineJoin = "miter";
+              g.lineWidth = thick;
+              g.strokeStyle = color;
+              g.strokeText(ch, p, by);
+              g.shadowColor = "transparent";
+            }
+            g.fillStyle = color;
+            g.fillText(ch, p, by);
+          };
+          fill(g, col.text);
           // a second fill color for the color change
           let c2 = null;
           if (TWO_COLORS.includes(r.anim)) {
@@ -261,9 +275,9 @@ const RingArt = (() => {
             const g2 = c2.getContext("2d");
             g2.scale(Q, Q);
             g2.font = g.font;
+            g2.letterSpacing = g.letterSpacing;
             g2.textBaseline = "alphabetic";
-            g2.fillStyle = r.second || pick(col);
-            g2.fillText(ch, p, by);
+            fill(g2, r.second || pick(col));
           }
           out.push({ c, c2, w, h: 32, p, py: 6, x: x + x0 + w / 2, a: dim ? 0.45 : 1 });
         }
