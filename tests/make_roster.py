@@ -2,14 +2,17 @@
 
 import struct
 
-from editor import career, lines, player_form
+from editor import career, lines, player_form, strategies
 from editor import fields as f
 from eadb import FTYPE_STRING, FTYPE_UINT, EAField
 
 TEXT = {"HdeP": 32, "QbMR": 32, "MFzJ": 32, "YmkJ": 48, "QNTI": 32, "xsnn": 8, "bAFc": 48, "bhQD": 48, "lyxL": 12, "rbPR": 8}
 # Sizes that matter to a test. The rest are 24 bits, which holds anything.
 BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{code: 6 for code in player_form.TRAIT_SLOTS},
-        **{code: 1 for code in (*lines.UNIT_OF, lines.DRESSED)}}
+        **{code: 1 for code in (*lines.UNIT_OF, lines.DRESSED)},
+        **{field.code: 3 if field.high < 8 else 5 for field in strategies.FIELDS.values() if isinstance(field, strategies.Dial)},
+        **{field.code: 3 for field in strategies.FIELDS.values() if isinstance(field, strategies.Option)}}
+STRATEGY = ["vfEq", *(field.code for field in strategies.FIELDS.values())]
 AI = {code for _, items in f.SKATER_RATINGS + f.GOALIE_RATINGS for code, _ in items} | {"wBIz", "eWUF", "QgFs"}
 LAYOUT = {
     f.BIOS: ["wBIz", "dXSB", "HdeP", "QbMR", "vjla", "GRkp", "sVRt", "ypBQ", "sNZW", "qFnd", "JKLp",
@@ -25,6 +28,8 @@ LAYOUT = {
     f.TEAMS: ["vfEq", "YmkJ", "QNTI", "xsnn", "xMjj", "iIBl", "buDa", "ZXmA", "Mqej", "EUWQ", "XLfd",
               "iCHm", "qEvF", "lOnr", "rbPR", "erSL", "SqVn", "CsxT", "RREB", "OwTu", "CGMK", "kKYN", *(code for codes in f.TEAM_MASKS.values() for code in codes)],
     f.JERSEYS: ["mCXg", "tYnx", "cVLR", "GDQL", "FccT", "ddOX", "UuZg", "Ughr", "yFSM", "JpWa", "aEfN", "tWcJ", "vInP"],
+    f.STRATEGIES: STRATEGY,
+    f.SEASON_STRATEGIES: STRATEGY,
     f.ARENAS: ["vfEq", "bAFc", "bhQD", "wCAJ", "TiNo", "hDRl", "bEYE", "dxQr", "TeAh", "KFqt", "nyDr", "rgEi", "ZGZN", "UAEa", "ouSN", "psTs", "KRxJ", "ClpB"],
 }
 
@@ -117,6 +122,8 @@ def write_roster(path, skip=()):
             {"mCXg": 0, "tYnx": 0, "cVLR": 1, "GDQL": 11, "yFSM": 1, "JpWa": 1},
             {"mCXg": 0, "tYnx": 2, "GDQL": 11, "FccT": 4, "ddOX": 4, "UuZg": 6},
             {"mCXg": 1, "cVLR": 1, "GDQL": 400, "yFSM": 1}],
+        f.STRATEGIES: [{"vfEq": 1, "RBGh": 3}, {"vfEq": 0, "RBGh": 1, "TTVS": 2, "eRIF": 2, "CaPK": 3, "GwSz": 8}],
+        f.SEASON_STRATEGIES: [{"vfEq": 0, "RBGh": 1}],
         f.ARENAS: [{"vfEq": 7, "bAFc": "Northlands Coliseum", "bhQD": "Edmonton, AB", "wCAJ": 17100, "TiNo": 100, "hDRl": 3, "bEYE": 11, "nyDr": 3, "KRxJ": 5}],
     }
     tables = {name: _table(codes, rows[name], 2 if name == f.JERSEYS else 0) for name, codes in LAYOUT.items() if name not in skip}

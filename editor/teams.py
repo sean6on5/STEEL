@@ -12,6 +12,7 @@ from collections import Counter
 
 from . import fields as f
 from .player_form import Choice, EditError, Flag, Number, Text
+from .strategies import Strategies
 
 NO_TEAM = 255  # what spare equipment rows have for a team
 ALTERNATE = 2  # in fields.JERSEY_CALLED
@@ -81,6 +82,7 @@ class Teams:
     def __init__(self, roster):
         self.roster = roster
         self.db = roster.db
+        self.strategies = Strategies(roster.db)
 
     def _table(self, name, what):
         table = self.db.get_table(name)
@@ -115,7 +117,8 @@ class Teams:
         jersey_bits = self._bits(f.JERSEYS)
         return {"fields": about, "maskStyles": {style: f.MASK_STYLES[style] for style in f.TEAM_MASKS},
                 "jersey": {key: field.describe(jersey_bits[field.code]) for key, field in JERSEY_FIELDS.items()
-                           if field.code in jersey_bits}}
+                           if field.code in jersey_bits},
+                "strategy": self.strategies.schema()}
 
     def _options(self, key, bits, league_names):
         top = (1 << bits) - 1
@@ -404,4 +407,5 @@ class Teams:
 
     def page(self, team):
         return {"values": self.data(team), "jerseys": self.jerseys(team), "gear": self.gear(team),
-                "worn": self.worn(team), "isStorage": self._storage() == team, "hasStorage": self._storage() is not None}
+                "worn": self.worn(team), "strategy": self.strategies.data(team),
+                "isStorage": self._storage() == team, "hasStorage": self._storage() is not None}

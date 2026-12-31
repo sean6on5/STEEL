@@ -12,6 +12,8 @@ ROSTERS = "eGlu"
 FREE_AGENTS = "VoEQ"
 TEAMS = "kOtt"
 ARENAS = "StEO"
+STRATEGIES = "EeYo"
+SEASON_STRATEGIES = "JUfQ"  # the same for a season in progress. Empty in a roster
 
 REQUIRED_TABLES = {
     BIOS: "Player Bios",
