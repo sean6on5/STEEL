@@ -31,12 +31,18 @@ ART_PARTS = {
         "team_{}_0", "team_{}_1", "prop_team_0_{}", "prop_team_1_{}")]),
 }
 ARENA_PARTS = {
-    # The crowd sits where the seats of the building are, so these go together.
     "building": ("Building, with its boards, ads, seats and lights", [
-        File("rendering/stadium/stadium_{}_container_0", TEXTURE), File("rendering/crowddata/crowd_{}", ".cwd"),
-        File("rendering/crowddata/crowd_{}", ".dat"), File("rendering/particle/stadium_{}", ".rvi"),
-        File("rendering/enviro/helmet_{}", TEXTURE)]),
-    "screens": ("Scoreboard screens", [File("rendering/jumbotron/texlib_{}", TEXTURE)]),
+        File("rendering/stadium/stadium_{}_container_0", TEXTURE), File("rendering/particle/stadium_{}", ".rvi")]),
+    # Where the crowd sits in the building. The game needs both.
+    "crowddata": ("Crowd data", [File("rendering/crowddata/crowd_{}", ".cwd"), File("rendering/crowddata/crowd_{}", ".dat")]),
+    "enviro": ("Enviro, the arena's reflections on helmets", [File("rendering/enviro/helmet_{}", TEXTURE)]),
+    "screens": ("Jumbotron, the scoreboard screens", [File("rendering/jumbotron/texlib_{}", TEXTURE)]),
+}
+# What belongs with a building, and what happens without it. These name their files, and all of them have to be there.
+WITH_BUILDING = {
+    "crowddata": "the crowd may not fit the building",
+    "enviro": "helmets may not reflect the new building",
+    "screens": "the scoreboard may not show the right screens",
 }
 # What is only a number: key: (title, table, field)
 NUMBERS = {
@@ -179,9 +185,26 @@ class Copier:
             same = number and number["from"] == number["now"]
             about = ("Your game files don't have these." if not found else "Both use the same files now. Copying gives this team its own."
                      if same else "")
-            items.append({"key": key, "title": title, "about": about, "ready": bool(found) and number["to"] is not None,
-                          "on": bool(found) and not same and not busy, "files": len(found)})
+            ready = bool(found) and number["to"] is not None
+            if key in WITH_BUILDING and number:
+                about, ready = self._named(key, files, found, number, about), ready and len(found) == len(files)
+            items.append({"key": key, "title": title, "about": about, "ready": ready,
+                          "on": ready and not same and not busy, "files": len(found),
+                          "with": "building" if key in WITH_BUILDING else None})
         return items
+
+    def _named(self, key, files, found, number, about):
+        """Names the files, so that it's clear which ones a building gets, and which ones are missing."""
+        def names(some, of):
+            return " and ".join(file.path.rpartition("/")[2].format(of) + file.ending for file in some)
+        missing = [file for file in files if file not in found]
+        if missing:
+            advice = "" if self.game.roots.get("original") else " Choose the original game's folder under Game files, as it may have them."
+            both = ", and the game needs both files" if len(files) > 1 else ""
+            return f"Your game files don't have {names(missing, number['from'])}{both}. Without this, {WITH_BUILDING[key]}.{advice}"
+        inside = ", and so are the names inside" if files[0].ending == TEXTURE else ""
+        renamed = f"{names(files, number['from'])}, renamed to {names(files, number['to'])}{inside}."
+        return " ".join(filter(None, [renamed if number["from"] != number["to"] else "", about]))
 
     def _number_items(self, table):
         items, (theirs, mine) = [], self.of[table]
