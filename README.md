@@ -51,6 +51,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Double-click `Run Editor.bat`, or drag a roster `.db` file onto it. It needs Python 3.10 or newer and nothing else.
 - It opens in its own Edge or Chrome window, or in your default browser. Close the black console window to quit.
 - Nothing is written until you press Save (Ctrl+S). The first save keeps the original beside it as a `.bak` file.
+- The game's menus read a player's type from a copy on each of their teams. The editor keeps those the same, and corrects old ones when it opens a roster, so a roster can have something to save right away.
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 

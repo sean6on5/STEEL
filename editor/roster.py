@@ -110,6 +110,7 @@ class Roster:
         self.transactions = Transactions(self)
         self.team_data = Teams(self)
         self.arena_data = ArenaData(self)
+        self._match_styles()
 
     def _records(self, table):
         return self.db.get_table(table).records
@@ -526,6 +527,9 @@ class Roster:
             # The game keeps a copy of the number on the player's own team.
             writes += [(r, "sVRt", stored) for r in self._roster_rows(pid)
                        if r.get_int("dXSB") == bio.get_int("dXSB") - 1]
+        if key == "style":
+            # The game's menus show the copy on each of the player's teams.
+            writes += [(r, "QgFs", stored) for r in self._roster_rows(pid) if "QgFs" in r._fmap]
         if key == "junior" and self._bits(f.BIOS, "AEHM"):
             group = next((t["group"] for t in self.teams if t["id"] == stored - 1), None)
             number = f.JUNIOR_LEAGUES.get(group, f.NO_JUNIOR_LEAGUE)
@@ -567,6 +571,17 @@ class Roster:
     def style_of(self, pid):
         skill = self._record(pid, form.AI[self.is_goalie(pid)])
         return skill.get_int("QgFs") if skill else None
+
+    def _match_styles(self):
+        """Corrects team rows with another style than their player has, which is what the game's menus would show.
+        Older versions of this editor, and other tools, left them behind."""
+        lookup = self._index_to_player()
+        for row in self._records(f.ROSTERS):
+            pid = lookup.get(row.get_int("XSWT"))
+            style = self.style_of(pid) if pid in self._bios and "QgFs" in row._fmap else None
+            if style is not None and row.get_int("QgFs") != style:
+                row.set("QgFs", str(style))
+                self.db.dirty = True
 
     def moved(self, pids):
         """Brings the lists up to date after players changed teams."""

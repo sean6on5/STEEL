@@ -10,7 +10,7 @@ TEXT = {"HdeP": 32, "QbMR": 32, "MFzJ": 32, "YmkJ": 48, "QNTI": 32, "xsnn": 8, "
 # Sizes that matter to a test. The rest are 24 bits, which holds anything.
 BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{code: 6 for code in player_form.TRAIT_SLOTS},
         **{code: 1 for code in (*lines.UNIT_OF, lines.DRESSED)}}
-AI = {code for _, items in f.SKATER_RATINGS + f.GOALIE_RATINGS for code, _ in items} | {"wBIz", "eWUF"}
+AI = {code for _, items in f.SKATER_RATINGS + f.GOALIE_RATINGS for code, _ in items} | {"wBIz", "eWUF", "QgFs"}
 LAYOUT = {
     f.BIOS: ["wBIz", "dXSB", "HdeP", "QbMR", "vjla", "GRkp", "sVRt", "ypBQ", "sNZW", "qFnd", "JKLp",
              "Kswi", "MFzJ", "Lelh", "pPaD", "YKzW", "kKhd", "ZbNy", "AEHM", "dCnv", "dbBW", "GowQ", "IhDG"],
@@ -19,7 +19,7 @@ LAYOUT = {
     f.GOALIE_AI: sorted(AI),
     f.SKATER_GEAR: ["wBIz", "wXFx", "AOOe", "NISO"],
     f.GOALIE_GEAR: ["wBIz", "mIUA", "sNrJ", "gcpj", "JOlt", *(code for zone in f.GOALIE_COLORS["pads"] for code in zone)],
-    f.ROSTERS: ["dXSB", "XSWT", "sVRt", "mCcl", lines.DRESSED, *lines.UNIT_OF],
+    f.ROSTERS: ["dXSB", "XSWT", "sVRt", "mCcl", "QgFs", lines.DRESSED, *lines.UNIT_OF],
     f.FREE_AGENTS: ["XSWT"],
     f.TEAM_GEAR: ["vfEq", "dXSB", "jJpM", "TKWL", "VhbR", "FccT", *(code for zone in f.TEAM_GEAR_COLORS for code in zone)],
     f.TEAMS: ["vfEq", "YmkJ", "QNTI", "xsnn", "xMjj", "iIBl", "buDa", "ZXmA", "Mqej", "EUWQ", "XLfd",
@@ -92,13 +92,13 @@ def write_roster(path, skip=()):
             {"wBIz": 500},  # unused created-player slot
         ],
         f.PLAYER_INDEX: [{"vfEq": 1, "ykFq": 100}, {"vfEq": 2, "ykFq": 200}, {"vfEq": 3, "ykFq": 300}],
-        f.SKATER_AI: [{**{code: 60 for code in AI}, "wBIz": 100, "dURo": 62, "wBhb": 3, "juxV": 12},
+        f.SKATER_AI: [{**{code: 60 for code in AI}, "wBIz": 100, "QgFs": 6, "dURo": 62, "wBhb": 3, "juxV": 12},
                       {"wBIz": 200}],
         f.GOALIE_AI: [{"wBIz": 300, "qrTD": 40}],
         f.SKATER_GEAR: [{"wBIz": 100, "wXFx": 61, "AOOe": 5, "NISO": 1}, {"wBIz": 200, "wXFx": 7}],
         f.GOALIE_GEAR: [{"wBIz": 300, "mIUA": 80, "JOlt": 9}],
-        f.ROSTERS: [{"dXSB": 0, "XSWT": 1, "sVRt": 99, "mCcl": 1}, {"dXSB": 1, "XSWT": 3, "sVRt": 39},
-                    {"dXSB": 1, "XSWT": 1, "sVRt": 9, "mCcl": 2}],
+        f.ROSTERS: [{"dXSB": 0, "XSWT": 1, "sVRt": 99, "mCcl": 1, "QgFs": 6}, {"dXSB": 1, "XSWT": 3, "sVRt": 39},
+                    {"dXSB": 1, "XSWT": 1, "sVRt": 9, "mCcl": 2, "QgFs": 6}],
         f.FREE_AGENTS: [{"XSWT": 2}],
         f.TEAM_GEAR: [  # Edmonton's
             {"dXSB": 1, "jJpM": 5, "FccT": 2, "VaOV": 1}, {"dXSB": 1, "jJpM": 5, "TKWL": 12, "VaOV": 2},
