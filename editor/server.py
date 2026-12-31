@@ -41,12 +41,14 @@ STATIC = {
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/ringart.js": ("ringart.js", "text/javascript; charset=utf-8"),
+    "/strategy.js": ("strategy.js", "text/javascript; charset=utf-8"),
     "/rings.js": ("rings.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/projects.js": ("projects.js", "text/javascript; charset=utf-8"),
     "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     **{f"/fonts/{font.name}": (f"fonts/{font.name}", "font/woff2") for font in (WEB / "fonts").glob("*.woff2")},
+    **{f"/strategies/{rink.name}": (f"strategies/{rink.name}", "image/webp") for rink in (WEB / "strategies").glob("*.webp")},
 }
 MAX_BODY = 1024 * 1024
 MAX_PHOTO = 24 * 1024 * 1024  # LARGEST in cards.py squared, as base64
@@ -348,7 +350,7 @@ class Editor:
     # ── Teams ──────────────────────────────────────────────────────────────
 
     def team(self, team):
-        """Everything on a team's Team Data, Jerseys and Equipment tabs, with the names the game's menus have."""
+        """Everything on a team's Team Data, Jerseys, Equipment and Strategy tabs, with the names the game's menus have."""
         teams = self.open_roster().team_data
         page = teams.page(team)
         art = page["values"].get("artAbbr")
@@ -388,6 +390,8 @@ class Editor:
         match what:
             case []:
                 teams.edit(team, body["changes"])
+            case ["strategy"]:
+                teams.strategies.edit(team, body["changes"])
             case ["loc"]:
                 self.edit_texts(body["changes"])
             case ["look"]:

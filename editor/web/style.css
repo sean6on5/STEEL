@@ -451,3 +451,14 @@ dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 
 .ring-bar .ring-field { grid-auto-flow: column; align-items: center; gap: 6px; }
 .ring-arenas { display: grid; gap: 4px; max-height: 50vh; overflow: auto; }
 @media (max-width: 1000px) { .ring-team { grid-template-columns: minmax(0, 1fr); } }
+.team-strategy h3 { margin: 16px 0 8px; }
+.groups.strategy-lines { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.strategy { margin: 6px 0 10px; }
+.strategy > span { display: block; margin-bottom: 2px; }
+.strategy > select { width: 100%; }
+.dial { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0 8px; margin: 6px 0; }
+.dial > span { color: var(--quiet); font-size: 12px; }
+.dial > span + output + span { text-align: right; }
+.dial > output { font-variant-numeric: tabular-nums; }
+.dial > input { grid-column: 1 / -1; width: 100%; margin: 0; }
+.rink { display: block; width: 100%; height: auto; margin-bottom: 6px; background: #1c2830; }

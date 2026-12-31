@@ -122,6 +122,8 @@ class ServerTest(unittest.TestCase):
 
         status, answer = self.post("/api/team/0", {"changes": {"name": "Oilers"}})
         self.assertEqual((status, answer["team"]["name"], answer["unsaved"]), (200, "Oilers", ["Roster.db"]))
+        self.assertEqual(self.post("/api/team/0/strategy", {"changes": {"line1:0": 6}})[1]["strategy"]["line1:0"], 6)
+        self.assertEqual(self.post("/api/team/0/strategy", {"changes": {"line1:0": 9}})[0], 422)
         row = answer["jerseys"][0]["row"]
         self.assertEqual(len(self.post("/api/team/0/jersey", {"cut": 1, "art": 11, "variant": 9})[1]["jerseys"]), 4)
         self.assertTrue(self.post(f"/api/team/0/jersey/{row}", {"changes": {"laces": True}})[1]["jerseys"][0]["laces"])
