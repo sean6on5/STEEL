@@ -24,6 +24,7 @@ from .fhm import PREPARED, Library, fold, nhl_only
 from .gamefiles import KINDS, SILHOUETTES, FolderError, GameFiles, game_root
 from .player_form import EditError
 from .roster import Roster, RosterError
+from .settings import PARTS
 from .teamcopy import Copier
 
 WEB = Path(__file__).parent / "web"
@@ -42,6 +43,7 @@ STATIC = {
     "/ringart.js": ("ringart.js", "text/javascript; charset=utf-8"),
     "/rings.js": ("rings.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
+    "/projects.js": ("projects.js", "text/javascript; charset=utf-8"),
     "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     **{f"/fonts/{font.name}": (f"fonts/{font.name}", "font/woff2") for font in (WEB / "fonts").glob("*.woff2")},
@@ -76,6 +78,10 @@ def _describe(path):
     return {"path": path, "name": os.path.basename(path), "folder": os.path.basename(os.path.dirname(path))}
 
 
+def _same(path, other):
+    return os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(other))
+
+
 class Editor:
     """The open files and the settings, shared by all requests."""
 
@@ -84,6 +90,7 @@ class Editor:
         self.picker = picker
         self.roster = None
         self.career = None
+        self.project = None  # the ID of the open project. Without one, the settings' own mod folder is used
         self.dds_folder = ""  # where the last .dds was
         self.made_logos = None  # the art ID and the logos made for it, until they're saved
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
@@ -99,16 +106,21 @@ class Editor:
         return [db for db in {id(db): db for db in (
             self.roster and self.roster.db, self.career and self.career.db, self.game.loc) if db}.values() if db.dirty]
 
-    def open(self, path, discard=False):
+    def open(self, path, discard=False, project=None):
+        """Opens a roster, with the mod folder and career stats of its project. A roster that is in just one project
+        opens that, so changes can't end up in the mod of another."""
         path = os.path.abspath(path)
         with self.lock:
             if self.dirty() and not discard:
                 raise Unsaved("Save your changes first, or open the other roster without them.")
             roster = Roster(path)
-            self.roster = roster
+            if project is None:
+                having = [p["id"] for p in self.settings.projects() if _same(p["roster"], path)]
+                project = self.project if self.project in having else having[0] if len(having) == 1 else None
+            self.roster, self.project, self.made_logos = roster, project, None
             self.read_game(fresh=True)
             self.career = Career(roster.db) if Career.has_stats(roster.db) else self._load_career(
-                self.settings.career())
+                self.career_path())
             self.settings.add_recent(path)
 
     @staticmethod
@@ -146,6 +158,7 @@ class Editor:
                 roster.db.save(os.path.abspath(path), force=True)
                 self.save()
                 self.settings.add_recent(roster.db.path)
+                self.change_project(roster=roster.db.path)
         return bool(path)
 
     def use_career_file(self, path=None):
@@ -163,7 +176,8 @@ class Editor:
                 raise EditError(f"{os.path.basename(path)} has no career stats in it. "
                                 "Choose the game's nhlng.db.")
             self.career = career
-            self.settings.set_career(career.db.path)
+            if not self.change_project(career=career.db.path):
+                self.settings.set_career(career.db.path)
         return True
 
     def career_suggestion(self):
@@ -176,12 +190,114 @@ class Editor:
                 return str(place / "nhlng.db")
         return None
 
+    # ── Projects ───────────────────────────────────────────────────────────
+
+    def project_of(self, number):
+        for project in self.settings.projects():
+            if project["id"] == number:
+                return project
+        raise EditError("This project isn't there any more.")
+
+    def current_project(self):
+        """The open project, or None."""
+        return next((p for p in self.settings.projects() if p["id"] == self.project), None)
+
+    def change_project(self, **parts):
+        """Remembers other files for the open project. Returns whether one is open."""
+        project = self.current_project()
+        if project:
+            self.settings.put_project({**project, **parts})
+        return bool(project)
+
+    def career_path(self):
+        project = self.current_project()
+        return project["career"] if project else self.settings.career()
+
+    def folder_paths(self):
+        """The mod folder is the open project's own. All projects share the original game."""
+        project, paths = self.current_project(), self.settings.folders()
+        return {**paths, "mod": project["mod"]} if project else paths
+
+    def open_project(self, number, discard=False):
+        project = self.project_of(number)
+        if not os.path.isfile(project["roster"]):
+            raise EditError(f"The roster of {project['name']} isn't at {project['roster']}. "
+                            "Edit the project to choose where it is now.")
+        self.open(project["roster"], discard, number)
+
+    def save_project(self, wanted):
+        """Adds a project, or changes the one with the ID in `wanted`. Files that didn't change aren't checked, as a
+        drive can be away."""
+        values = {key: str(wanted.get(key) or "").strip().strip('"') for key in ("name", *PARTS)}
+        with self.lock:
+            old = self.project_of(wanted["id"]) if wanted.get("id") else None
+            if not values["name"]:
+                raise EditError("Give the project a name.")
+            if any(p["name"].casefold() == values["name"].casefold() and p["id"] != (old and old["id"])
+                   for p in self.settings.projects()):
+                raise EditError(f"There is a project named {values['name']} already.")
+            if not values["roster"]:
+                raise EditError("Choose the project's roster.")
+            for part in PARTS:
+                if values[part]:
+                    values[part] = os.path.abspath(values[part])
+            changed = [part for part in PARTS if not old or values[part] != old[part]]
+            if "roster" in changed and not os.path.isfile(values["roster"]):
+                raise EditError(f"There is no roster at {values['roster']}.")
+            if "mod" in changed and values["mod"]:
+                game_root(values["mod"])
+            if "career" in changed and values["career"] and not self._load_career(values["career"]):
+                raise EditError(f"{os.path.basename(values['career'])} has no career stats in it. "
+                                "Choose the game's nhlng.db.")
+            is_open = bool(old) and old["id"] == self.project
+            if is_open and changed and self.dirty():
+                raise EditError("Save your changes first, then choose other files for this project.")
+            project = {"id": old["id"] if old else secrets.token_hex(4), **values}
+            if not self.settings.put_project(project):
+                raise EditError(f"Couldn't write {self.settings.path}, so the project isn't saved.")
+            # A new project of just what is open now takes it over, with changes that aren't saved yet.
+            if not old and not self.project and self.roster and _same(project["roster"], self.roster.db.path):
+                now = self.folder_paths().get("mod") or "", self.career.db.path if self.career else ""
+                own = bool(self.career) and self.career.db is self.roster.db
+                if project["mod"] == now[0] and (own or project["career"] == now[1]):
+                    self.project = project["id"]
+        return {"saved": project["id"], "reopen": self.project != project["id"] or is_open and bool(changed)}
+
+    def remove_project(self, number):
+        """Forgets a project. Its files stay, and stay open if they are."""
+        with self.lock:
+            project = self.project_of(number)
+            if number == self.project:
+                self.settings.set_folder("mod", project["mod"])
+                if project["career"]:
+                    self.settings.set_career(project["career"])
+                self.project = None
+            self.settings.remove_project(number)
+
+    def choose_part(self, part, now=""):
+        """Asks for one of a project's files. None if that was cancelled."""
+        mode, title = {"roster": ("open", "Choose the project's roster"),
+                       "mod": ("folder", f"Choose the folder with the files of {KINDS['mod']}"),
+                       "career": ("career", "")}[part]
+        near = now or (self.settings.recent() or [""])[0]
+        folder = now if part == "mod" and now else os.path.dirname(near)
+        return self.picker(mode, folder or str(Path.home()), title)
+
+    def projects(self):
+        found = []
+        for project in self.settings.projects():
+            away = [what for part, what, there in (("roster", "roster", os.path.isfile), ("mod", "mod folder", os.path.isdir),
+                                                   ("career", "career stats file", os.path.isfile))
+                    if project[part] and not there(project[part])]
+            found.append({**project, "file": os.path.basename(project["roster"]), "away": away})
+        return found
+
     # ── Game files ─────────────────────────────────────────────────────────
 
     def read_game(self, fresh=False):
         """Looks at the game folders again, as a modder can add files at any time. Changes to the language file that
         aren't saved are kept, unless it's `fresh`."""
-        folders = self.settings.folders()
+        folders = self.folder_paths()
         loc = self.game.loc if self.game and not fresh else None
         self.game = GameFiles(folders.get("mod"), folders.get("original"), loc if loc and loc.dirty else None)
         self.league_names = self.game.leagues()
@@ -193,8 +309,8 @@ class Editor:
         if self.game.loc and self.game.loc.dirty:
             raise EditError("Save your changes first, then choose another folder.")
         if path is None:
-            now = self.settings.folders()
-            path = self.picker("folder", now.get(kind) or next(iter(now.values()), str(Path.home())),
+            now = self.folder_paths()
+            path = self.picker("folder", now.get(kind) or next(filter(None, now.values()), str(Path.home())),
                                f"Choose the folder with the files of {KINDS[kind]}")
             if not path:
                 return False
@@ -203,13 +319,14 @@ class Editor:
             path = os.path.abspath(path)
             game_root(path)
         with self.lock:
-            self.settings.set_folder(kind, path)
+            if kind != "mod" or not self.change_project(mod=path):
+                self.settings.set_folder(kind, path)
             self.read_game()
         return True
 
     def folders(self):
         """What the start screen says about both folders."""
-        paths = self.settings.folders()
+        paths = self.folder_paths()
         return [{"kind": kind, "path": paths.get(kind, ""), "problem": self.game.problems.get(kind),
                  "found": self.game.summary(kind) if self.game.roots.get(kind) else None} for kind in KINDS]
 
@@ -641,6 +758,9 @@ class Editor:
             "folders": self.folders(),
             "file": _describe(self.roster.db.path) if self.roster else None,
             "recent": [_describe(p) for p in self.settings.recent()],
+            "projects": self.projects(),
+            "project": self.project,
+            "career": self.career_path() or "",
             "unsaved": [os.path.basename(db.path) for db in self.dirty()],
         }
 
@@ -991,6 +1111,16 @@ def make_server(editor, port=0):
                 case ["open"]:
                     editor.open(body["path"], bool(body.get("discard")))
                     return {"opened": True, **editor.state()}
+                case ["project"]:
+                    return {**editor.save_project(body), **editor.state()}
+                case ["project", "choose", part] if part in PARTS:
+                    return {"path": editor.choose_part(part, body.get("now") or "")}
+                case ["project", number, "open"]:
+                    editor.open_project(number, bool(body.get("discard")))
+                    return {"opened": True, **editor.state()}
+                case ["project", number, "remove"]:
+                    editor.remove_project(number)
+                    return editor.state()
                 case ["folder", kind]:
                     return {"chosen": editor.set_folder(kind, body.get("path")), **editor.state()}
                 case ["save"]:

@@ -55,6 +55,13 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
+**Projects.** If you work on more than one mod, save each as a project on the start screen: a name, its roster, its mod folder and, if it has one, its `nhlng.db` with career stats. Click a project to open all of it.
+- The Projects button in the toolbar switches while a roster is open, and asks first if there are unsaved changes. With a project open, it shows the project's name.
+- All projects share the original game's folder.
+- Choosing another mod folder or career stats file while a project is open, or using Save as, changes that project.
+- A roster that is in one project opens that project, also when you open it as a file. Other rosters use the mod folder that is set on the start screen.
+- Removing a project only takes it off the list. Its files stay.
+
 **Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that textures you import, cards you make and texts you change go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
