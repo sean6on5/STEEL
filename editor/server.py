@@ -545,12 +545,12 @@ class Editor:
             raise EditError("Choose the logo again.")
         return self.made_logos[1]
 
-    def color_logo(self, art, background):
-        """Makes the small logo again, on another color."""
-        background = logos.color(background)
+    def change_small_logo(self, art, background, placed):
+        """Makes the small logo again, on another color or in another size or place."""
+        background, placed = logos.color(background), logos.view(*placed)
         with self.lock:
             made = self._made_logos(art)
-            made[logos.SMALL] = logos.make(logos.SMALL, made[logos.MAIN], background)
+            made[logos.SMALL] = logos.make(logos.SMALL, made[logos.MAIN], background, placed)
         return {"done": True}
 
     def save_logos(self, art, keys):
@@ -1041,8 +1041,12 @@ def make_server(editor, port=0):
         def _layers(self, name):
             """Every size of every layer, one after the other. The header says what they are."""
             m = re.fullmatch(r"([a-z]+)(?:_([0-9]{1,5}))?/([0-9]{1,9})", name)
-            found = editor.game.layers(m[1], int(m[3]), int(m[2] or 0)) if m else None
-            if found and all(texture.kind in images.BLOCKS for texture in found):
+            uniform = re.fullmatch(r"([a-z]+)/([0-9]{1,9})_([0-9]{1,9})_([0-9]{1,9})", name)
+            if uniform and uniform[1] in teamart.SLOTS[teamart.UNIFORM]:
+                found = teamart.layers(editor.game, uniform[1], [int(n) for n in uniform.groups()[1:]])
+            else:
+                found = editor.game.layers(m[1], int(m[3]), int(m[2] or 0)) if m else None
+            if found and all(texture.kind in images.BLOCKS or uniform for texture in found):
                 about = [[t.kind, t.width, t.height, 1 + len(t.copies)] for t in found]
                 self._send(200, b"".join(t.pixels for whole in found for t in (whole, *whole.copies)),
                            "application/octet-stream", headers=[("X-Layers", json.dumps(about))])
@@ -1152,8 +1156,8 @@ def make_server(editor, port=0):
                     match what:
                         case ["choose"]:
                             return editor.choose_logo(int(art), body["color"])
-                        case ["color"]:
-                            return editor.color_logo(int(art), body["color"])
+                        case ["small"]:
+                            return editor.change_small_logo(int(art), body["color"], [body.get("zoom", 100), body.get("across", 0), body.get("down", 0)])
                         case ["save"]:
                             return editor.save_logos(int(art), body["keys"])
                     raise LookupError

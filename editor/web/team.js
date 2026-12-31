@@ -130,6 +130,7 @@ function teamJerseys(t) {
   return teamPage(t, (page) => {
     const { jerseys, isStorage, hasStorage } = page.data;
     if (!schema.team.jersey.called) return ["This roster has no jersey list."];
+    openStages.clear();
     const defaults = jerseys.filter((j) => j.default).map((j) => calledName(j.called));
     const problem = !isStorage && !(defaults.length === 2 && defaults.includes("Home") && defaults.includes("Away"));
     return [
@@ -174,20 +175,33 @@ function jerseyRow(page, t, j, i, count, stores, isStorage) {
       el("div", { class: "row-buttons" }, ["default", "light", "helmetLogo", "helmetNumbers", "laces", "locked"].map(made)),
       missing && el("p", { class: "quiet" }, "Your game files have no menu picture for these numbers, so check the art ID and variant."),
       j.called === OWN_NAME && ownName(page, j),
-      artBox(page, "uniform", jerseyKey(j), "Textures")));
+      artBox(page, "uniform", jerseyKey(j), "Textures", j)));
 }
 
 // ── Textures ───────────────────────────────────────────────────────────────
 
 const openArt = new Set(); // which boxes of textures are open, as "uniform/1_0_0"
+const openStages = new Map(); // what draws the 3D preview in each open box, by the row of its jersey
+let shownUniform = null; // the row of the one that has it
+let withLettering = true;
 // The files a uniform is made of, by the first texture of each.
 const PIECES = { uniformmenu: "Menu picture", uniformjersey: "Jersey", uniformplaces: "Name map", uniformpants: "Pants", uniformsocks: "Socks", uniformhelmet: "Helmet logos" };
 const FORMATS = { BGRA: "32-bit" };
 
 /** The textures of a logo or uniform, with buttons to replace each with a .dds. They're only read once it's opened. */
-function artBox(page, what, numbers, title) {
+function artBox(page, what, numbers, title, jersey) {
   const id = `${what}/${numbers}`;
-  const inside = el("div", { class: "art-box" });
+  const inside = el("div", { class: "art-pieces" });
+  const stage = jersey && el("div", { class: "uniform-stage" });
+  const show = () => {
+    if (!jersey) return;
+    openStages.set(jersey.row, show);
+    if (!page.data.jerseys.some((j) => j.row === shownUniform && openArt.has(`uniform/${jerseyKey(j)}`))) shownUniform = jersey.row;
+    // There is one canvas, so only one uniform is in 3D at a time.
+    const preview = shownUniform === jersey.row ? uniformPreview(page, jersey) : null;
+    stage.replaceChildren(preview?.node || el("button", { type: "button", "data-focus": `art:${id}:3d`,
+      onclick: () => { const last = shownUniform; shownUniform = jersey.row; openStages.get(last)?.(); show(); } }, "Show this uniform in 3D"));
+  };
   const fill = async () => {
     try {
       const { slots } = await api(`/api/art/${id}`);
@@ -209,9 +223,72 @@ function artBox(page, what, numbers, title) {
     }
   };
   const remember = (key, open) => { if (open) openArt.add(key); else openArt.delete(key); };
-  const node = el("details", { class: "art", open: openArt.has(id), ontoggle: () => { remember(id, node.open); if (node.open && !inside.firstChild) fill(); } },
-    el("summary", { "data-focus": `art:${id}` }, title), inside);
+  const node = el("details", { class: "art", open: openArt.has(id), ontoggle: () => {
+    remember(id, node.open);
+    if (node.open && !inside.firstChild) fill();
+    if (node.open) show();
+    else if (openStages.get(jersey?.row) === show) closeStage(jersey.row);
+  } },
+    el("summary", { "data-focus": `art:${id}` }, title), el("div", { class: jersey ? "art-box with-stage" : "art-box" }, inside, stage));
   return node;
+}
+
+/** Another open box gets the 3D preview when the one that had it closes. */
+function closeStage(row) {
+  openStages.delete(row);
+  if (shownUniform !== row) return;
+  const [next] = openStages.keys();
+  shownUniform = next ?? null;
+  openStages.get(next)?.();
+}
+
+/** A uniform on a player in 3D, from the textures as they are in the game files now. Null if this window can't. */
+function uniformPreview(page, j) {
+  const numbers = jerseyKey(j), cut = j.cut === 0 ? 0 : 1;
+  const round = `${numbers}?${pictureRound}`; // an imported texture has the name of the one before it
+  const { gear, worn } = page.data;
+  let missing = "";
+  const lettering = async () => {
+    const map = await api(`/api/name-map/${numbers}`).catch(() => null);
+    missing = !map || map.from ? "This jersey has no name map, so the name and numbers aren't shown."
+      : map.areas.some((a) => a.kind === NAME_AREA && isBent(a)) ? "The name isn't shown, because its area on this jersey isn't a rectangle." : "";
+    const font = map && !map.from && await loadedImage(`/picture/largeuniformfont/${round}`);
+    if (!font) return null;
+    const canvas = el("canvas", { width: 2048, height: 2048 });
+    const paint = canvas.getContext("2d");
+    paint.scale(canvas.width / map.width, canvas.height / map.height);
+    paint.imageSmoothingQuality = "high";
+    paintLettering(paint, map, font, map.areas, exampleLettering(page.id));
+    return canvas;
+  };
+  // Every model is posed for the same player, so they all go around the middle of the jersey.
+  const placed = { around: `jersey_${cut}`, pose: UNTURNED, at: [0, 0, 0] };
+  const cloth = (model, key) => ({ ...placed, model: `${model}_${cut}`, skin: [key, round], cloth: true });
+  const dyes = (kind) => {
+    const set = gear[kind].sets.find((s) => s.row === (gear[kind].jerseys[j.row] ?? gear[kind].default));
+    return () => set?.colors || Array(9).fill("#3a3c40");
+  };
+  const helmet = { ...placed, skin: ["helmet", worn.helmet], colors: dyes("helmet"), extra: true };
+  const gloves = { ...placed, skin: ["gloves", worn.gloves], colors: dyes("gloves"), extra: true };
+  const parts = {
+    jersey: { title: "Jersey", number: () => numbers, pieces: () => {
+      const jersey = { ...cloth("jersey", "uniformjersey"), print: withLettering ? [`print/${round}`, lettering] : undefined };
+      return [jersey, ...(j.laces ? [{ ...jersey, model: `collarlaces_${cut}`, extra: true }] : [])];
+    } },
+    pants: { title: "Pants", number: () => numbers, pieces: () => [cloth("pants", "uniformpants")] },
+    socks: { title: "Socks", number: () => numbers, pieces: () => [cloth("socks", "uniformsocks")] },
+    // Not part of the uniform, but they show how its colors go together.
+    gear: { title: "Gear", hidden: true, number: () => numbers, pieces: () => [
+      ...(worn.helmet === undefined ? [] : [{ ...helmet, model: `helmet_${worn.helmet}` }, { ...helmet, model: `chinstrap_${worn.helmet}` }]),
+      ...(worn.gloves === undefined ? [] : [{ ...gloves, model: "gloves_0" }, { ...gloves, model: "gloves_1" }]),
+      { ...placed, model: "skates", plain: () => "#26282c", extra: true }] },
+  };
+  const preview = gearPreview(page, "uniform", parts, { note: (view) => withLettering && ["all", "jersey"].includes(view) ? missing : "" });
+  if (!preview) return null;
+  const box = el("input", { type: "checkbox", "data-focus": `art:uniform/${numbers}:lettering`, onchange: () => { withLettering = box.checked; preview.load(); } });
+  box.checked = withLettering;
+  preview.node.append(el("label", { class: "check" }, box, "Name and numbers"));
+  return preview;
 }
 
 /** Replaces a piece of a uniform, with all its textures, with the one from another of the team's uniforms. */

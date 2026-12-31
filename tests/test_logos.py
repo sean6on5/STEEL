@@ -93,6 +93,18 @@ class LogosTest(unittest.TestCase):
             self.assertAlmostEqual(left + edge * scale, 9)
             self.assertAlmostEqual(left + (256 - edge) * scale, 69)
 
+    def test_the_small_logo_can_be_zoomed_and_moved(self):
+        def reds(*placed):
+            small = logos.make("logosmall", square(), BLUE, logos.view(*placed))
+            return [x for x in range(128) if pixel(small, x, 32)[2] > 200 and pixel(small, x, 32)[0] < 60]
+        self.assertEqual(reds(), reds(100, 0, 0))
+        self.assertAlmostEqual(len(reds(200)), 2 * len(reds()), delta=3)
+        self.assertGreater(reds(200, 20)[0], reds(200)[0])
+        self.assertEqual(len(reds(400)), 114)  # it fills the bar, and stays inside it
+        for bad in ((99,), (401,), (150.5,), (True,), (100, 51), (100, 0, -51), ("200",)):
+            with self.assertRaises(ValueError):
+                logos.view(*bad)
+
     def test_colors(self):
         self.assertEqual(logos.color("#011fC9"), BLUE)
         for bad in ("011fc9", "#12", None, 5):

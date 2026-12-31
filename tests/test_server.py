@@ -420,7 +420,7 @@ class ServerTest(unittest.TestCase):
             (mod / path).write_bytes(menu(side, (0, 0, 0, 0)))
         self.post("/api/folder/mod", {"path": str(mod)})
         blue = {"color": "#011fc9"}
-        self.assertEqual(self.post("/api/logos/7/color", blue)[0], 422)  # none chosen
+        self.assertEqual(self.post("/api/logos/7/small", blue)[0], 422)  # none chosen
         self.assertEqual(self.request("GET", "/picture/made/logosmall")[0], 404)
         self.assertEqual(self.post("/api/logos/7/choose", blue), (200, {"done": False}))
         self.picked = str(self.folder / "mine.png")
@@ -430,8 +430,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual({logo["from"] for logo in answer["logos"]}, {"mod", None})
         before = self.request("GET", "/picture/made/logosmall")
         self.assertEqual(before[0], 200)
-        self.assertEqual(self.post("/api/logos/7/color", {"color": "#ff0000"})[0], 200)
+        self.assertEqual(self.post("/api/logos/7/small", {"color": "#ff0000"})[0], 200)
         self.assertNotEqual(self.request("GET", "/picture/made/logosmall")[1], before[1])
+        red = self.request("GET", "/picture/made/logosmall")[1]
+        self.assertEqual(self.post("/api/logos/7/small", {"color": "#ff0000", "zoom": 250, "across": 10, "down": -5})[0], 200)
+        self.assertNotEqual(self.request("GET", "/picture/made/logosmall")[1], red)
+        self.assertEqual(self.post("/api/logos/7/small", {"color": "#ff0000", "zoom": 9000})[0], 400)
         self.assertFalse((mod / art / "teamlogosdynasty/d7.big").exists())  # nothing is written until it's saved
         for bad in ([], ["uniformsocks"]):
             self.assertEqual(self.post("/api/logos/7/save", {"keys": bad})[0], 400)
@@ -506,7 +510,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/gear3d.js")[0], 200)
         for path in ("/../server.py", "/picture/head/..", "/picture/../1", "/picture/head/x", "/picture/mask/1_", "/picture/head",
                      "/api/texture/stick/x", "/api/texture/csv/1", "/api/model/../pads", "/api/model/pads_2",
-                     "/api/layers/pads/x", "/api/layers/skate/1", "/api/layers/pads/999", "/api/nothing"):
+                     "/api/layers/pads/x", "/api/layers/uniformjersey/1_0_0", "/api/layers/pads/1_0_0", "/api/layers/skate/1", "/api/layers/pads/999", "/api/nothing"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
 
 

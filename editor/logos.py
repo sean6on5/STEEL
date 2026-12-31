@@ -34,6 +34,7 @@ RECIPES = {
     "logoreflection": Recipe(256, 512, (21.6824, 22.6824, 233.3176, 234.3176)),
     "logosocial": Recipe(128, 128, (9, 9, 69, 69), 1.0, "social_mask", "social_back", True),
 }
+MOST_ZOOM = 400  # percent
 ICE = 166 / 255  # opacity of the scratches on the small logo's background
 
 
@@ -244,12 +245,29 @@ def _small_back(rgb, mask):
     return [*planes, mask]
 
 
-def make(key, main, background):
-    """One of the logos from the main one. `background` is the color behind the small one."""
+def view(zoom=100, across=0, down=0):
+    """How the small logo is placed, all in percent: its size, and how far it is moved right and down, of its own size."""
+    if any(type(value) is not int for value in (zoom, across, down)) or not (
+            100 <= zoom <= MOST_ZOOM and -50 <= across <= 50 and -50 <= down <= 50):
+        raise ValueError
+    return zoom, across, down
+
+
+def _zoomed(box, zoom, across, down):
+    """A box made larger around its middle, and moved."""
+    left, top, right, bottom = box
+    width, height = (right - left) * zoom / 100, (bottom - top) * zoom / 100
+    x, y = (left + right - width) / 2 + width * across / 100, (top + bottom - height) / 2 + height * down / 100
+    return x, y, x + width, y + height
+
+
+def make(key, main, background, placed=(100, 0, 0)):
+    """One of the logos from the main one. `background` is the color behind the small one, and `placed` how it's placed."""
     if key == MAIN:
         return main
     recipe = RECIPES[key]
-    planes = _placed(_planes(main), _fitted(main, recipe.box) if recipe.fit else recipe.box, recipe.width, recipe.height)
+    box = _fitted(main, recipe.box) if recipe.fit else _zoomed(recipe.box, *placed) if key == SMALL else recipe.box
+    planes = _placed(_planes(main), box, recipe.width, recipe.height)
     mask = _gray(recipe.mask) if recipe.mask else None
     if mask or recipe.opacity < 1:
         mask = mask or [[1.0] * recipe.width] * recipe.height

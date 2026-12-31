@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 
 from . import fields as f
-from . import archives, images, rpsgl
+from . import archives, dxt, images, rpsgl
 from .player_form import EditError
 
 # Each kind of file: where it is, its title, and what decides its number: a column of the arena or of its home teams.
@@ -175,19 +175,27 @@ def put(game, kind, number, index, dds):
         raise images.ImageError(f"That DDS is damaged, or in a format the game doesn't use. {rpsgl.SHAPE}") from ex
     notes = []
 
+    def fitted(wanted):
+        """The new picture in the format of the old one."""
+        if text := dxt.note(dds, wanted):
+            notes.append(text)
+        if new.kind == "DXT1" and wanted in ("DXT3", "DXT5"):
+            notes.append("The old one can be partly see-through, but a DXT1 picture has no such parts.")
+        return dxt.converted(new, wanted)
+
     def change(old):
         if index is None:
             if old is not None:
                 raise EditError("Your game files have that texture by now. Reload the window and try again.")
-            return rpsgl.single(path.rpartition("/")[2], new, _sibling(game, kind))
+            like = _sibling(game, kind)
+            wanted = next((t.kind for t in rpsgl.textures(like) if t.kind in images.BLOCKS), None) if like else None
+            return rpsgl.single(path.rpartition("/")[2], fitted(wanted or (new.kind if new.kind in images.BLOCKS else "DXT5")), like)
         texture = next((t for t in rpsgl.textures(old or b"") if t.index == index), None)
         if texture is None:
             raise EditError("That texture is gone from the file. Reload the window and try again.")
-        if new.kind == "DXT1" and texture.kind != "DXT1":
-            notes.append(f"The old one was {texture.kind}, which can be see-through. DXT1 can't be partly see-through.")
         if new.width * texture.height != new.height * texture.width:
             notes.append(f"The old one was {texture.width} × {texture.height}, so this one will look stretched unless it was made for that.")
-        return rpsgl.replace(old, index, new)
+        return rpsgl.replace(old, index, fitted(texture.kind or new.kind))
 
     target, replaced = game.write_texture(path, change)
     return target, replaced, " ".join(notes) or None

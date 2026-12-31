@@ -21,6 +21,47 @@ const loadedImage = (src) => new Promise((resolve) => {
   image.src = src;
 });
 
+/** The name and number of a team's best player with two digits, to try a jersey with. */
+function exampleLettering(team) {
+  const wearer = db.players.filter((p) => p.team === team && p.jersey > 9).sort((a, b) => b.overall - a.overall)[0];
+  return { name: (wearer?.last || "Player").toUpperCase(), number: String(wearer?.jersey || 88), letter: "C" };
+}
+
+/** Whether an area is more than a rectangle with a few pixels missing. */
+const isBent = (a) => Boolean(a.rows) && a.rows.flat().reduce((sum, [from, to]) => sum + to - from, 0) < 0.9 * a.rows.length * Math.max(...a.rows.flat().map(([, to]) => to));
+
+/** Draws a name, numbers and captain's letter in the areas of a name map, as big as fits. The game may space them a
+    little differently. */
+function paintLettering(paint, map, font, areas, shown) {
+  const lettering = (a, names) => {
+    const cells = names.map((name) => map.letters[name]);
+    if (!font || !cells.length || cells.some((cell) => !cell)) return;
+    const boxes = cells.map(([x, y, w, h]) => [x * font.naturalWidth, y * font.naturalHeight, w * font.naturalWidth, h * font.naturalHeight]);
+    const turn = AREA_TURNS[a.kind];
+    const [along, across] = Math.abs(turn) === 90 ? [a.h, a.w] : [a.w, a.h];
+    const tall = Math.max(...boxes.map((b) => b[3])), gap = tall * 0.08;
+    const long = boxes.reduce((sum, b) => sum + b[2], gap * (boxes.length - 1));
+    const scale = Math.min(across / tall, along / long);
+    paint.save();
+    paint.translate(a.x + a.w / 2, a.y + a.h / 2);
+    paint.rotate(turn * Math.PI / 180);
+    let x = -long * scale / 2;
+    for (const [left, top, w, h] of boxes) {
+      paint.drawImage(font, left, top, w, h, x, (tall / 2 - h) * scale, w * scale, h * scale);
+      x += (w + gap) * scale;
+    }
+    paint.restore();
+  };
+  const digits = [...shown.number], small = digits.map((d) => map.letters[`small${d}`] ? `small${d}` : d);
+  for (const a of areas) {
+    if (isBent(a)) continue; // we don't know how the game bends lettering
+    if (a.kind === NAME_AREA) lettering(a, [...shown.name].filter((c) => map.letters[c]));
+    else if (a.kind === BACK_AREA) lettering(a, digits);
+    else if (a.kind === CAPTAIN_AREA) lettering(a, [`patch${shown.letter}`]);
+    else if (a.kind in AREA_TURNS) lettering(a, small);
+  }
+}
+
 /** Opens the name map of a jersey, by its numbers such as "1_0_0", in a window of its own. */
 async function editNameMap(page, numbers) {
   let map, jersey, font;
@@ -41,8 +82,7 @@ async function editNameMap(page, numbers) {
   let turned = false, saving = false;
   const start = JSON.stringify(areas), past = [];
   const off = new Map(); // what each kind had when it was turned off
-  const wearer = db.players.filter((p) => p.team === page.id && p.jersey > 9).sort((a, b) => b.overall - a.overall)[0];
-  const shown = { name: (wearer?.last || "Player").toUpperCase(), number: String(wearer?.jersey || 88), letter: "C" };
+  const shown = exampleLettering(page.id);
 
   const mirrored = (a) => ({ x: width - a.x - a.w, y: a.y, w: a.w, h: a.h });
   const partner = (a) => a && [RIGHT_ARM, LEFT_ARM].includes(a.kind) ? areas.find((b) => b.kind === RIGHT_ARM + LEFT_ARM - a.kind) : null;
@@ -93,26 +133,6 @@ async function editNameMap(page, numbers) {
   const board = svg("svg", { viewBox: `0 0 ${width} ${height}`, tabindex: "0", role: "application",
     "aria-label": "The jersey, laid flat. Arrow keys move the chosen area, with Shift by 10." }, world);
 
-  /** The lettering, as big as fits. The game may space it a little differently. */
-  const lettering = (paint, a, names) => {
-    const cells = names.map((name) => map.letters[name]);
-    if (!font || !cells.length || cells.some((cell) => !cell)) return;
-    const boxes = cells.map(([x, y, w, h]) => [x * font.naturalWidth, y * font.naturalHeight, w * font.naturalWidth, h * font.naturalHeight]);
-    const turn = AREA_TURNS[a.kind];
-    const [along, across] = Math.abs(turn) === 90 ? [a.h, a.w] : [a.w, a.h];
-    const tall = Math.max(...boxes.map((b) => b[3])), gap = tall * 0.08;
-    const long = boxes.reduce((sum, b) => sum + b[2], gap * (boxes.length - 1));
-    const scale = Math.min(across / tall, along / long);
-    paint.save();
-    paint.translate(a.x + a.w / 2, a.y + a.h / 2);
-    paint.rotate(turn * Math.PI / 180);
-    let x = -long * scale / 2;
-    for (const [left, top, w, h] of boxes) {
-      paint.drawImage(font, left, top, w, h, x, (tall / 2 - h) * scale, w * scale, h * scale);
-      x += (w + gap) * scale;
-    }
-    paint.restore();
-  };
   const paintJersey = () => {
     const paint = canvas.getContext("2d");
     paint.setTransform(1, 0, 0, 1, 0, 0);
@@ -122,14 +142,7 @@ async function editNameMap(page, numbers) {
     paint.scale(canvas.width / width, canvas.height / height);
     paint.imageSmoothingQuality = "high";
     if (jersey) paint.drawImage(jersey, 0, 0, width, height);
-    const digits = [...shown.number], small = digits.map((d) => map.letters[`small${d}`] ? `small${d}` : d);
-    for (const a of areas) {
-      if (a.rows) continue; // we don't know how the game bends lettering
-      if (a.kind === NAME_AREA) lettering(paint, a, [...shown.name].filter((c) => map.letters[c]));
-      else if (a.kind === BACK_AREA) lettering(paint, a, digits);
-      else if (a.kind === CAPTAIN_AREA) lettering(paint, a, [`patch${shown.letter}`]);
-      else if (a.kind in AREA_TURNS) lettering(paint, a, small);
-    }
+    paintLettering(paint, map, font, areas, shown);
   };
 
   /** The outline of an area with a shape of its own, one line of pixels at a time. */
@@ -231,7 +244,7 @@ async function editNameMap(page, numbers) {
           onchange: () => { if (input.value !== "" && Number.isFinite(input.valueAsNumber)) change(() => { const next = { ...chosen, [key]: input.valueAsNumber }; place(chosen, next.x, next.y, next.w, next.h); }); else draw(true); } });
         return el("label", {}, el("span", {}, label), input);
       })),
-      chosen.rows && el("p", { class: "quiet" }, "This area has a shape of its own, which it keeps when you move or resize it. Lettering isn't shown in it."),
+      chosen.rows && el("p", { class: "quiet" }, "This area has a shape of its own, which it keeps when you move or resize it." + (isBent(chosen) ? " Lettering isn't shown in it." : "")),
       el("div", { class: "row-buttons" },
         el("button", { type: "button", "data-focus": "center", onclick: () => change(() => place(chosen, Math.floor((width - chosen.w) / 2), chosen.y)) }, "Center"),
         chosen.rows && el("button", { type: "button", "data-focus": "plain", onclick: () => change(() => { chosen.rows = chosen.shape = null; }) }, "Make it a rectangle"),

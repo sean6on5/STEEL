@@ -38,6 +38,7 @@ class TeamCopyTest(unittest.TestCase):
         self.put(self.mod, "rendering/icesurface/centerlogo_11_cm.rpsgl", rpsgl.single("centerlogo_11_cm", packed("DXT1", 16, 16, 5)))
         self.put(self.mod, "rendering/stadium/stadium_3_container_0.rpsgl", b"building 3")
         self.put(self.mod, "rendering/crowddata/crowd_3.dat", b"crowd 3")
+        self.put(self.original, "rendering/crowddata/crowd_3.cwd", b"seats 3")
         self.put(self.mod, "rendering/jumbotron/texlib_5.rpsgl", rpsgl.single("jumbotron_screen_0_5_0_cm", packed("DXT1", 16, 16, 6)))
         for cut, variant in ((1, 0), (1, 1), (0, 4)):
             self.put(self.mod, f"rendering/sock/sock_{cut}_11_{variant}_cm.rpsgl",
@@ -75,16 +76,17 @@ class TeamCopyTest(unittest.TestCase):
 
     def test_files_go_under_the_other_teams_numbers(self):
         before = self.files()
-        answer = self.copier().copy(["logos", "center", "building"])
-        self.assertEqual((answer["files"], answer["replaced"]), (4, 0))
+        answer = self.copier().copy(["logos", "center", "building", "crowddata"])
+        self.assertEqual((answer["files"], answer["replaced"]), (5, 0))
         self.assertEqual((self.mod / f"{ART}/teamlogos/t12.big").read_bytes(), menu(8, CLEAR))
         self.assertEqual(self.name_in("rendering/icesurface/centerlogo_12_cm.rpsgl"), "centerlogo_12_cm")
         self.assertEqual((self.mod / "rendering/stadium/stadium_5_container_0.rpsgl").read_bytes(), b"building 3")
         self.assertEqual((self.mod / "rendering/crowddata/crowd_5.dat").read_bytes(), b"crowd 3")
+        self.assertEqual((self.mod / "rendering/crowddata/crowd_5.cwd").read_bytes(), b"seats 3")
         now = self.files()
         self.assertEqual({path: now[path] for path in before}, before)
         self.assertEqual((self.number(f.TEAMS, TO, "lOnr"), self.number(f.ARENAS, 8, "hDRl")), (12, 5))
-        self.assertEqual(self.copier().copy(["building"])["replaced"], 2)
+        self.assertEqual(self.copier().copy(["crowddata"])["replaced"], 2)
         self.assertTrue((self.mod / "rendering/crowddata/crowd_5.dat.bak").exists())
 
     def test_a_shared_number_is_left_alone(self):
@@ -100,6 +102,42 @@ class TeamCopyTest(unittest.TestCase):
         self.assertEqual({path: now[path] for path in before}, before)
         self.assertEqual(self.name_in(f"rendering/icesurface/centerlogo_{art}_cm.rpsgl"), f"centerlogo_{art}_cm")
         self.assertIn(f"rendering/crowd/team_{art}_0_cm.rpsgl", now)  # what wasn't chosen comes along from the old number
+
+    def test_crowd_data_needs_both_files(self):
+        self.assertIn("crowd_3.cwd and crowd_3.dat, renamed to crowd_5.cwd and crowd_5.dat", self.items()["crowddata"]["about"])
+        self.assertTrue(self.items()["crowddata"]["on"])
+        (self.original / "rendering/crowddata/crowd_3.cwd").unlink()
+        item = self.items()["crowddata"]
+        self.assertEqual((item["ready"], item["on"]), (False, False))
+        self.assertIn("don't have crowd_3.cwd", item["about"])
+
+    def test_a_shared_building_number_brings_the_crowd(self):
+        table = self.roster.db.get_table(f.ARENAS)
+        other = self.roster.db.new_record(table)
+        for code, value in {"vfEq": 9, "bAFc": "Other", "hDRl": 5}.items():
+            other.set(code, str(value))
+        self.roster.db.replace_records(table, [*table.records, other])
+        self.roster.arenas = self.roster._read_arenas()
+        self.copier().copy(["building", "crowddata"])
+        art = self.number(f.ARENAS, 8, "hDRl")
+        self.assertNotEqual(art, 5)
+        self.assertEqual([(self.mod / f"rendering/crowddata/crowd_{art}{end}").read_bytes() for end in (".cwd", ".dat")], [b"seats 3", b"crowd 3"])
+        self.assertFalse((self.mod / "rendering/crowddata/crowd_5.dat").exists())
+
+    def test_enviro_and_jumbotron_come_with_the_building(self):
+        self.assertIn("don't have helmet_3.rpsgl", self.items()["enviro"]["about"])
+        self.assertFalse(self.items()["enviro"]["ready"])
+        self.put(self.original, "rendering/enviro/helmet_3.rpsgl", rpsgl.single("helmet_3", packed("DXT1", 16, 16, 4)))
+        screens = rpsgl.renamed((self.mod / "rendering/jumbotron/texlib_5.rpsgl").read_bytes(), lambda _: "jumbotron_screen_1_3_0_cm")
+        self.put(self.mod, "rendering/jumbotron/texlib_3.rpsgl", screens)
+        items = self.items()
+        for key, was, now in (("enviro", "helmet_3", "helmet_5"), ("screens", "texlib_3", "texlib_5")):
+            self.assertEqual((items[key]["on"], items[key]["with"]), (True, "building"))
+            self.assertIn(f"{was}.rpsgl, renamed to {now}.rpsgl", items[key]["about"])
+        self.assertIsNone(items["building"]["with"])
+        self.copier().copy(["building", "enviro", "screens"])
+        self.assertEqual(self.name_in("rendering/enviro/helmet_5.rpsgl"), "helmet_5")
+        self.assertEqual(self.name_in("rendering/jumbotron/texlib_5.rpsgl"), "jumbotron_screen_1_5_0_cm")
 
     def test_teams_with_the_same_art(self):
         self.change(f.TEAMS, TO, lOnr=11)

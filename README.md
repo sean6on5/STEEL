@@ -90,17 +90,22 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - If other teams or arenas use the same art ID, this one first gets an unused number, and they stay as they are.
 - A jersey keeps its variant number, and replaces this team's jersey with that number unless you choose to keep them all. Numbers of other teams' jerseys, stored jerseys and any other files in your mod are never reused. If a copied jersey was the default Home or Away, it becomes this team's default too.
 - The tunnel, spotlight, center line, bounce map, power ring and puck only get the other team's number, so both use the same file.
-- The building brings its crowd, lights and helmet reflections with it. Ads on the boards are part of the building, so change them afterwards on the arena's Textures tab.
+- Ticking the building also ticks what belongs with it. Each is a line of its own, so it can be copied alone if an earlier copy missed it, and the window says so if your game files don't have it:
+  - Crowd data is where the fans sit, in `rendering/crowddata/crowd_[number].cwd` and `.dat`. The game needs both.
+  - Enviro is the arena's reflections on helmets, in `rendering/enviro/helmet_[number].rpsgl`. The number in the texture's name inside the file is changed too.
+  - Jumbotron is the scoreboard screens, in `rendering/jumbotron/texlib_[number].rpsgl`. The number in the name of every screen inside the file is changed too.
+- Ads on the boards are part of the building, so change them afterwards on the arena's Textures tab.
 - Files are written right away. The rest is part of the roster, so save to keep it.
 
 **Logo and uniform textures.** Logo textures on the Team Data tab has the logos of the team's art ID, and Textures under each jersey has the uniform's, grouped by the file they're in: menu picture, jersey, name map, pants, socks and helmet logos.
 - Import DDS… puts a `.dds` in your mod folder. If your mod has that file, only that texture in it is replaced, and the first time the old file is kept beside it as a `.bak`. If not, your mod gets a copy of the original game's file with the new texture in it. The original game's files are never changed.
 - Logos and menu pictures have to keep their size. They can be 32-bit, 24-bit or DXT, and are stored as 32-bit.
-- Make all logos from one…, beside the team's logo, takes the finished main logo as a PNG or DDS with transparency and makes the wide, small, calendar, dynasty, reflection and social media ones from it. You choose the color behind the small logo, see all of them, and untick any you don't want before they're saved. The sizes, places and masks are those of the PSD templates, without their layer effects. They're in `editor/logos.py`, with the pictures in `editor/logos`.
+- Make all logos from one…, beside the team's logo, takes the finished main logo as a PNG or DDS with transparency and makes the wide, small, calendar, dynasty, reflection and social media ones from it. You choose the color behind the small logo, can zoom in on it up to 400% and move it, see all of them, and untick any you don't want before they're saved. The sizes, places and masks are those of the PSD templates, without their layer effects. They're in `editor/logos.py`, with the pictures in `editor/logos`.
 - The other textures can be any size with the same shape, up to 4096, such as 2048 × 2048 for a jersey. They need mipmaps. A `.dds` in another format than the one shown under them is converted when you import it.
 - If neither game has a file for a jersey's numbers yet, importing makes one from the closest jersey. The other textures in it are still that jersey's until you import those too.
 - Make from textures draws the jersey's menu picture from its color, shine and folds, and puts it in the mod. Make menu pictures… at the top of the tab does it for several jerseys at once. It needs Blender 5.2 or newer and the scene from the Jersey Preview Creator (`NHL_Legacy_Jersey Preview Generator.blend`). The editor looks for that folder inside its own folder and beside it, and asks if it isn't there.
 - Copy from another uniform… replaces one of those files with the one from another of the team's uniforms, with every texture in it.
+- Beside the textures is the whole uniform on a player in 3D, from the files as they are in the mod folder now, so an imported texture shows right away. Drag to turn it, or look at only the jersey, pants or socks. The name, numbers and captain's letter go where the name map has them, and the folds are drawn too. Shine and helmet logos aren't shown. The models are the game's own, `jersey_0_1_2_0_0_2`, `pant_0_1_0_2` and `playersock_1_2` for the Reebok Edge cut and those with a 0 for Classic, so one of the game folders needs them.
 - Edit by dragging… on the name map shows the jersey laid flat, with a box for the name, each number (the front one too), the captain's letter and the Stanley Cup Final patch. Drag a box to move it, or its edges to resize it. Tick or untick each one to turn it on or off, for jerseys without a name or arm numbers. Save to mod folder writes the map with the right codes and clean edges. The lettering comes from the jersey's own font, and is an estimate of the size the game gives it. The codes are in `editor/namemaps.py`.
 - PS3 only.
 
@@ -152,7 +157,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Arena textures (PS3).** The Textures tab of an arena shows everything drawn on it, with Import and Export for each picture.
 - The building and scoreboard screens go by the arena's Art ID, ice from above by its Bounce Map, and the center line by its Center Line. The center logo and championship banner go by the home team's Art ID, and the tunnel and spotlight by the numbers on its Team Data tab. If other arenas or teams use the same file, the tab says so.
-- The .dds can have another size or format than the old one: DXT1, DXT3 or DXT5 (BC1, BC2 or BC3), with sides that are powers of two up to 4096, and all mipmaps.
+- The .dds can have another size than the old one, with sides that are powers of two up to 4096, and all mipmaps. DXT1, DXT3, DXT5 (BC1, BC2 or BC3) and uncompressed ones are converted to the format of the texture they replace.
 - Importing changes the file in your mod folder, and the first one is kept beside it as a `.bak` file. If your mod doesn't have the file, it gets a changed copy of the original game's. The original game is never changed.
 - `editor/rpsgl.py` reads and changes the files. A building has about 40 textures and its 3D model in one file. The labels come from the names of the model's materials.
 

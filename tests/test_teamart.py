@@ -65,6 +65,16 @@ class TeamArtTest(unittest.TestCase):
         data, name = teamart.export(self.game(), "uniformsocks", [1, 4, 0])
         self.assertEqual((data, name), (masks.to_dds(packed("DXT1", 16, 8, 9)), "sock_1_4_0_cm.dds"))
 
+    def test_layers_for_the_3d_model(self):
+        (sock,) = teamart.layers(self.game(), "uniformsocks", [1, 4, 0])
+        self.assertEqual((sock.kind, sock.width, 1 + len(sock.copies)), ("DXT1", 16, 5))
+        self.assertEqual(teamart.layers(self.game(), "uniformsocks", [1, 4, 0], widest=8)[0].width, 8)
+        self.assertIsNone(teamart.layers(self.game(), "uniformsocks", [1, 5, 0]))
+        self.assertIsNone(teamart.layers(self.game(), "uniformpants", [1, 4, 0]))
+        # An imported one shows right away, from the mod.
+        teamart.put(self.game(), "uniformsocks", [1, 4, 0], masks.to_dds(packed("DXT1", 32, 16, 7)))
+        self.assertEqual(teamart.layers(self.game(), "uniformsocks", [1, 4, 0])[0].width, 32)
+
     def test_a_new_jersey_starts_from_the_closest(self):
         path, replaced, made_from = teamart.put(self.game(), "uniformhelmet", [1, 230, 2], masks.to_dds(packed("DXT5", 16, 8, 5)))
         self.assertEqual((Path(path).name, replaced, made_from), ("texlib_230_1_2.rpsgl", False, "texlib_4_1_0"))

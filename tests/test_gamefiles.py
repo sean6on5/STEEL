@@ -203,6 +203,9 @@ class GameFilesTest(unittest.TestCase):
         self.put(self.original, "rendering/helmet/visor_6_1_2.rpsgl", b"visor")
         self.assertEqual(self.game().model("visor", 6, 1), b"visor")
         self.assertIsNone(self.game().model("pads"))
+        self.put(self.original, "rendering/jersey/jersey_0_1_2_0_0_2.rpsgl", b"edge")
+        self.assertEqual(self.game().model("jersey", 1), b"edge")
+        self.assertIsNone(self.game().model("jersey", 0))
 
     def test_masks(self):
         self.put(self.mod, "rendering/goaliehelmet/goaliehelmet_0_12_cm.rpsgl", rpsgl({"a": (16, RED)}))
