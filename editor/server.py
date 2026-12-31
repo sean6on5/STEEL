@@ -16,7 +16,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, gear, images, logos, masks, models, namemaps, preview, teamart
+from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, gear, images, logos, masks, models, namemaps, preview, rings, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -39,12 +39,16 @@ STATIC = {
     "/teamcopy.js": ("teamcopy.js", "text/javascript; charset=utf-8"),
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
+    "/ringart.js": ("ringart.js", "text/javascript; charset=utf-8"),
+    "/rings.js": ("rings.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    **{f"/fonts/{font.name}": (f"fonts/{font.name}", "font/woff2") for font in (WEB / "fonts").glob("*.woff2")},
 }
 MAX_BODY = 1024 * 1024
 MAX_PHOTO = 24 * 1024 * 1024  # LARGEST in cards.py squared, as base64
+MAX_RINGS = 8 * 1024 * 1024  # seven rings as base64, and their logo
 NUMBERS = r"[0-9]{1,6}(?:_[0-9]{1,6}){0,2}"
 
 
@@ -83,6 +87,7 @@ class Editor:
         self.dds_folder = ""  # where the last .dds was
         self.made_logos = None  # the art ID and the logos made for it, until they're saved
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
+        self.ring_designs = rings.Designs(settings.path.parent / "power rings")
         self.lock = threading.RLock()
         self.drawing = threading.Lock()
         self.game = None
@@ -590,6 +595,42 @@ class Editor:
         name, texture = arenas.export(self.game, kind, number, index)
         return self.export_dds(masks.to_dds(texture), name)
 
+    # ── Power rings ────────────────────────────────────────────────────────
+
+    def arena_ring(self, arena):
+        with self.lock:
+            self.read_game()
+            return rings.page(self.open_roster(), self.game, arena, self.ring_designs.read)
+
+    def ring_picture(self, number, event):
+        """(a function that draws it, stamp), or None."""
+        game = self.game
+        stamp = rings.look(game, number, event)
+        return ((lambda: rings.png(game, number, event)), stamp) if stamp else None
+
+    def save_rings(self, number, made, design):
+        """Writes the rings the window has drawn. `made` is {event: DXT1 bytes as base64}."""
+        pictures = {int(event): rings.texture(base64.b64decode(pixels, validate=True)) for event, pixels in made.items()}
+        with self.lock:
+            self.read_game()
+            try:
+                files = rings.save(self.game, number, pictures)
+                self.ring_designs.write(number, design)
+            finally:
+                self.read_game()
+        return {"files": files}
+
+    def import_ring(self, number, event):
+        """Asks for a .dds with all frames and puts it in the mod, with the light that goes with it."""
+        files = self.import_dds(f"Choose the DDS for: {rings.EVENTS[event]} ring {number}",
+                                lambda data: rings.save(self.game, number, {event: rings.from_dds(data)}))
+        return {"done": bool(files), "file": files and files[0]}
+
+    def export_ring(self, number, event):
+        self.read_game()
+        name, texture = rings.export(self.game, number, event)
+        return self.export_dds(masks.to_dds(texture), name)
+
     def open_roster(self):
         if not self.roster:
             raise EditError("No roster is open.")
@@ -804,6 +845,9 @@ def make_server(editor, port=0):
             elif path in STATIC:
                 name, content_type = STATIC[path]
                 self._send(200, (WEB / name).read_bytes(), content_type)
+            elif path.startswith("/ringfont/"):
+                found = rings.font(unquote(path.removeprefix("/ringfont/")))
+                self._send(200, *found) if found else self._error(404, "No such font.")
             elif path.startswith("/picture/"):
                 self._picture(path.split("/")[2:])
             elif path.startswith("/api/texture/"):
@@ -822,9 +866,12 @@ def make_server(editor, port=0):
             if len(parts) == 2 and parts[0] == "made":
                 png = editor.made_logo(parts[1])
                 return self._send(200, png, "image/png") if png else self._error(404, "No picture.")
+            ring = re.fullmatch(r"ring/([0-9]{1,4})/([0-6])", "/".join(parts))
             arena = re.fullmatch(r"arena/([a-z]+)/([0-9]{1,9})/([0-9]{1,9})", "/".join(parts))
             m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
-            if arena:
+            if ring:
+                found = editor.ring_picture(int(ring[1]), int(ring[2]))
+            elif arena:
                 found = editor.arena_picture(arena[1], int(arena[2]), int(arena[3]))
             elif m and m[1].removeprefix("large") in teamart.ALL:
                 try:
@@ -900,6 +947,8 @@ def make_server(editor, port=0):
                         return editor.texts()
                 case ["arena", arena]:
                     return editor.arena_textures(int(arena))
+                case ["arena", arena, "ring"]:
+                    return editor.arena_ring(int(arena))
                 case ["arena", arena, "data"]:
                     return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
@@ -958,6 +1007,10 @@ def make_server(editor, port=0):
                     if way == "export":
                         return editor.export_arena(kind, int(number), int(index))
                     return editor.import_arena(kind, int(number), None if index == "new" else int(index))
+                case ["ring", ("import" | "export") as way, number, event] if re.fullmatch(r"[0-9]{1,4}", number) and re.fullmatch("[0-6]", event):
+                    return (editor.import_ring if way == "import" else editor.export_ring)(int(number), int(event))
+                case ["ring", number] if re.fullmatch(r"[0-9]{1,4}", number):
+                    return editor.save_rings(int(number), body["rings"], body["design"])
                 case ["art", ("import" | "export") as way, key, numbers] if re.fullmatch(NUMBERS, numbers):
                     work = editor.import_art if way == "import" else editor.export_art
                     return work(key, [int(n) for n in numbers.split("_")])
@@ -1040,7 +1093,8 @@ def make_server(editor, port=0):
             if not self._allowed():
                 return
             length = int(self.headers.get("Content-Length") or 0)
-            if not 0 < length <= (MAX_PHOTO if self.path.startswith("/api/card/") else MAX_BODY):
+            most = MAX_PHOTO if self.path.startswith("/api/card/") else MAX_RINGS if self.path.startswith("/api/ring/") else MAX_BODY
+            if not 0 < length <= most:
                 self.close_connection = True
                 return self._error(400, "Bad request.")
             raw = self.rfile.read(length)

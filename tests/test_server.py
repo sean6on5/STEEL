@@ -6,8 +6,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from editor import images, menuart
+from editor import images, menuart, rings
 from editor.gamefiles import CARDS
 from editor.server import Editor, make_server
 from editor.settings import Settings
@@ -255,6 +256,35 @@ class ServerTest(unittest.TestCase):
             self.assertTrue(self.post("/api/arena/export/center/11/1", {})[1]["done"])
             self.assertEqual(Path(self.picked).read_bytes()[128:], picture.read_bytes()[128:])
             self.assertEqual(self.post("/api/arena/import/other/11/1", {})[0], 404)
+
+    def test_power_rings(self):
+        self.post("/api/open", {"path": self.roster})
+        mod = self.folder / "mod"
+        (mod / "fe").mkdir(parents=True)
+        self.post("/api/folder/mod", {"path": str(mod)})
+        self.assertEqual(self.json("GET", "/api/arena/99/ring")[0], 404)
+        pixels = base64.b64encode(bytes(rings.PACKED)).decode()
+        status, answer = self.post("/api/ring/140", {"rings": {str(i): pixels for i in range(7)}, "design": {"word": "WHALERS"}})
+        self.assertEqual((status, len(answer["files"])), (200, 14))
+        self.assertEqual(self.post("/api/arena/7", {"changes": {"ring": 140}})[0], 200)
+        page = self.json("GET", "/api/arena/7/ring")[1]
+        self.assertEqual((page["number"], page["design"], page["rings"][6]["from"]), (140, {"word": "WHALERS"}, "mod"))
+        self.assertEqual(self.request("GET", "/picture/ring/140/6", token=None)[0], 200)
+        self.assertEqual(self.request("GET", "/picture/ring/141/6", token=None)[0], 404)
+        self.assertEqual(self.request("GET", "/fonts/anton-latin-400-normal.woff2", token=None)[0], 200)
+        fonts = self.folder / "ring fonts"
+        fonts.mkdir()
+        (fonts / "My Font.ttf").write_bytes(b"font")
+        with mock.patch.object(rings, "FONTS", fonts):
+            self.assertEqual(self.json("GET", "/api/arena/7/ring")[1]["fonts"], [{"file": "My Font.ttf", "name": "My Font"}])
+            self.assertEqual(self.request("GET", "/ringfont/My%20Font.ttf", token=None)[0], 200)
+            self.assertEqual(self.request("GET", "/ringfont/..%2Froster.db", token=None)[0], 404)
+        self.assertFalse(self.post("/api/ring/import/140/0", {})[1]["done"])  # cancelled
+        self.picked = str(self.folder / "out.dds")
+        self.assertTrue(self.post("/api/ring/export/140/0", {})[1]["done"])
+        self.assertTrue(self.post("/api/ring/import/140/1", {})[1]["done"])
+        for wrong in ({"rings": {"7": pixels}, "design": {}}, {"rings": {"0": "AAAA"}, "design": {}}, {"rings": {}, "design": {}}):
+            self.assertEqual(self.post("/api/ring/140", wrong)[0], 400)
 
     def test_import_and_export_a_mask(self):
         mod = self.folder / "mod"
