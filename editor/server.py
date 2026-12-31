@@ -48,6 +48,7 @@ STATIC = {
     "/transactions.js": ("transactions.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     **{f"/fonts/{font.name}": (f"fonts/{font.name}", "font/woff2") for font in (WEB / "fonts").glob("*.woff2")},
+    **{f"/strategies/{rink.name}": (f"strategies/{rink.name}", "image/webp") for rink in (WEB / "strategies").glob("*.webp")},
 }
 MAX_BODY = 1024 * 1024
 MAX_PHOTO = 24 * 1024 * 1024  # LARGEST in cards.py squared, as base64

@@ -461,3 +461,4 @@ dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 
 .dial > span + output + span { text-align: right; }
 .dial > output { font-variant-numeric: tabular-nums; }
 .dial > input { grid-column: 1 / -1; width: 100%; margin: 0; }
+.rink { display: block; width: 100%; height: auto; margin-bottom: 6px; background: #1c2830; }

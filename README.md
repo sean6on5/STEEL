@@ -128,6 +128,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Strategy.** The Strategy tab of a team has its forecheck, neutral zone, defensive, power play and penalty kill formations, its offensive and defensive pressure, and the style and dials of every forward line and defensive pair.
 - The dials go from 0 to 8, and the two pressures from 0 to 4. The dial between the neutral zone trap and the forecheck goes to 7, which is what fits in the file. It's 3 for every team in the original game.
 - The names are those of the game's own menus. The values are in the table EeYo, and `editor/strategies.py` has the field of each one.
+- The moving rink diagrams are from [Puck's NHL Modding Studio](https://github.com/puckhead73/nhl-modding-studio), made smaller. They're in `editor/web/strategies`, named by the number of the choice.
 - A line's Cycle / Shoot dial is 5 for every team in the original game, so it may do less than the others.
 
 **Transactions.** This tab trades players between two teams, releases them to free agency and signs free agents. Check players on either side, and they go to the other.

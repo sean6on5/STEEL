@@ -36,6 +36,11 @@ class StrategiesTest(unittest.TestCase):
         # The copy for a season in progress follows.
         self.assertEqual(again.db.get_table(f.SEASON_STRATEGIES).records[0].get_int("RBGh"), 3)
 
+    def test_every_choice_has_a_diagram(self):
+        rinks = {rink.stem for rink in (Path(__file__).parent.parent / "editor/web/strategies").glob("*.webp")}
+        counts = {"forecheck": 4, "neutral": 4, "defense": 3, "powerPlay": 3, "penaltyKill": 3, "offPressure": 5, "defPressure": 5, "style": 3}
+        self.assertEqual(rinks, {f"{name}_{i}" for name, count in counts.items() for i in range(count)})
+
     def test_refused_changes_nothing(self):
         strategies = self.open()
         before = self.raw(f.STRATEGIES)
