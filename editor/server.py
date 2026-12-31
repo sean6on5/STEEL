@@ -391,12 +391,12 @@ class Editor:
             raise EditError("Choose the logo again.")
         return self.made_logos[1]
 
-    def color_logo(self, art, background):
-        """Makes the small logo again, on another color."""
-        background = logos.color(background)
+    def change_small_logo(self, art, background, placed):
+        """Makes the small logo again, on another color or in another size or place."""
+        background, placed = logos.color(background), logos.view(*placed)
         with self.lock:
             made = self._made_logos(art)
-            made[logos.SMALL] = logos.make(logos.SMALL, made[logos.MAIN], background)
+            made[logos.SMALL] = logos.make(logos.SMALL, made[logos.MAIN], background, placed)
         return {"done": True}
 
     def save_logos(self, art, keys):
@@ -934,8 +934,8 @@ def make_server(editor, port=0):
                     match what:
                         case ["choose"]:
                             return editor.choose_logo(int(art), body["color"])
-                        case ["color"]:
-                            return editor.color_logo(int(art), body["color"])
+                        case ["small"]:
+                            return editor.change_small_logo(int(art), body["color"], [body.get("zoom", 100), body.get("across", 0), body.get("down", 0)])
                         case ["save"]:
                             return editor.save_logos(int(art), body["keys"])
                     raise LookupError

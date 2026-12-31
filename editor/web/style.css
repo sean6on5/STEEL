@@ -362,6 +362,11 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 /* Every logo made from one. */
 .logo-tiles { overflow-y: auto; }
 .logo-tiles .check { font-weight: 600; }
+.small-logo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.small-logo .art-picture { height: auto; }
+.small-logo .art-picture img { width: 100%; max-height: none; }
+.small-logo > div:last-child { display: grid; gap: 8px; align-content: center; justify-items: start; }
+.logo-slider { display: grid; grid-template-columns: 90px minmax(0, 1fr) 44px; align-items: center; gap: 8px; width: 100%; }
 
 /* The jerseys that get a new menu picture. */
 .preview-choice { display: grid; grid-template-columns: auto 40px minmax(140px, 1fr) minmax(0, 2fr); align-items: center; gap: 10px; min-height: 48px; padding: 2px 4px; }
