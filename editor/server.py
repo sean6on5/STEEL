@@ -15,7 +15,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, career_tool, dxt, fhm_import, gear, images, masks, models, namemaps, preview, teamart
+from . import APP_NAME, arena_data, arenas, career_tool, dxt, fhm_import, gear, images, logos, masks, models, namemaps, preview, teamart
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -32,6 +32,7 @@ STATIC = {
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
+    "/logos.js": ("logos.js", "text/javascript; charset=utf-8"),
     "/loc.js": ("loc.js", "text/javascript; charset=utf-8"),
     "/namemaps.js": ("namemaps.js", "text/javascript; charset=utf-8"),
     "/teamcopy.js": ("teamcopy.js", "text/javascript; charset=utf-8"),
@@ -78,6 +79,7 @@ class Editor:
         self.roster = None
         self.career = None
         self.dds_folder = ""  # where the last .dds was
+        self.made_logos = None  # the art ID and the logos made for it, until they're saved
         self.library = library or Library(gear.HOME / FHM_FOLDER, gear.HOME / PREPARED)
         self.lock = threading.RLock()
         self.drawing = threading.Lock()
@@ -359,6 +361,66 @@ class Editor:
             finally:
                 self.read_game()
         return {"done": True, "file": os.path.basename(path), "replaced": replaced}
+
+    # ── Every logo made from one ───────────────────────────────────────────
+
+    def choose_logo(self, art, background):
+        """Asks for a team's main logo and makes the others from it. Nothing is written before save_logos."""
+        background = logos.color(background)
+        path = self.picker("open-logo", self.dds_folder, "Choose the main logo, a PNG or DDS with transparency")
+        if not path:
+            return {"done": False}
+        self.dds_folder = os.path.dirname(path)
+        try:
+            with open(path, "rb") as f:
+                main = logos.read(f.read(masks.LARGEST_FILE))
+        except OSError as ex:
+            raise EditError(f"Couldn't read {os.path.basename(path)}: {ex.strerror or ex}.") from ex
+        except images.ImageError as ex:
+            raise EditError(str(ex)) from ex
+        made = logos.make_all(main, background)
+        with self.lock:
+            self.read_game()
+            self.made_logos = art, made
+            slots = teamart.about(self.game, teamart.LOGO, [art])
+        return {"done": True, "name": os.path.basename(path), "logos": [
+            {"key": slot["key"], "title": slot["title"], "file": slot["file"], "from": slot["from"]} for slot in slots]}
+
+    def _made_logos(self, art):
+        if not self.made_logos or self.made_logos[0] != art:
+            raise EditError("Choose the logo again.")
+        return self.made_logos[1]
+
+    def change_small_logo(self, art, background, placed):
+        """Makes the small logo again, on another color or in another size or place."""
+        background, placed = logos.color(background), logos.view(*placed)
+        with self.lock:
+            made = self._made_logos(art)
+            made[logos.SMALL] = logos.make(logos.SMALL, made[logos.MAIN], background, placed)
+        return {"done": True}
+
+    def save_logos(self, art, keys):
+        """Puts the made logos in the mod."""
+        files, problems = [], []
+        with self.lock:
+            made = self._made_logos(art)
+            if not keys or not set(keys) <= made.keys():
+                raise ValueError
+            self.read_game()  # the mod may have changed since
+            try:
+                for key in dict.fromkeys(keys):
+                    try:
+                        path, replaced, _ = teamart.put(self.game, key, [art], masks.to_dds(made[key]))
+                        files.append({"file": os.path.basename(path), "replaced": replaced})
+                    except (images.ImageError, FolderError, SaveError) as ex:
+                        problems.append(f"{teamart.ALL[key].title}: {ex}")
+            finally:
+                self.read_game()
+        return {"made": files, "problems": problems}
+
+    def made_logo(self, key):
+        made = self.made_logos and self.made_logos[1].get(key)
+        return images.png(images.rows(made)) if made else None
 
     # ── Menu pictures made from textures ───────────────────────────────────
 
@@ -729,6 +791,9 @@ def make_server(editor, port=0):
                 self._error(404, "Not found.")
 
         def _picture(self, parts):
+            if len(parts) == 2 and parts[0] == "made":
+                png = editor.made_logo(parts[1])
+                return self._send(200, png, "image/png") if png else self._error(404, "No picture.")
             arena = re.fullmatch(r"arena/([a-z]+)/([0-9]{1,9})/([0-9]{1,9})", "/".join(parts))
             m = re.fullmatch(r"([a-z]+)/([0-9]{1,9})(?:_([0-9]{1,9}))?(?:_([0-9]{1,9}))?", "/".join(parts))
             if arena:
@@ -865,6 +930,15 @@ def make_server(editor, port=0):
                 case ["art", ("import" | "export") as way, key, numbers] if re.fullmatch(NUMBERS, numbers):
                     work = editor.import_art if way == "import" else editor.export_art
                     return work(key, [int(n) for n in numbers.split("_")])
+                case ["logos", art, *what] if re.fullmatch(r"[0-9]{1,6}", art):
+                    match what:
+                        case ["choose"]:
+                            return editor.choose_logo(int(art), body["color"])
+                        case ["small"]:
+                            return editor.change_small_logo(int(art), body["color"], [body.get("zoom", 100), body.get("across", 0), body.get("down", 0)])
+                        case ["save"]:
+                            return editor.save_logos(int(art), body["keys"])
+                    raise LookupError
                 case ["art", "copy", key, numbers] if re.fullmatch(NUMBERS, numbers) and re.fullmatch(NUMBERS, body["from"]):
                     return editor.copy_art(key, *([int(n) for n in one.split("_")] for one in (body["from"], numbers)))
                 case ["name-map", numbers] if re.fullmatch(NUMBERS, numbers):

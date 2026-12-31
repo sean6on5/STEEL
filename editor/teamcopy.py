@@ -22,8 +22,7 @@ MOST_VARIANT = 31
 # What goes by a team's art ID, and by an arena's art number. Files are (path, ending), with {} for the number.
 File = namedtuple("File", "path ending")
 ART_PARTS = {
-    "logos": ("Logos in the menus", [*(File(slot.path.replace("{0}", "{}"), BIG) for slot in teamart.SLOTS[teamart.LOGO].values()),
-                                     File(f"{ART}/twittericonsteam/t{{}}", BIG)]),
+    "logos": ("Logos in the menus", [File(slot.path.replace("{0}", "{}"), BIG) for slot in teamart.SLOTS[teamart.LOGO].values()]),
     "menus": ("Player backgrounds in the menus", [File(f"{ART}/playerbackgrounds/pb_{{}}", BIG),
                                                   File(f"{ART}/playermenubackgrounds/{{}}_0", BIG)]),
     "center": ("Center ice logo", [File("rendering/icesurface/centerlogo_{}_cm", TEXTURE)]),
