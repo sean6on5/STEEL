@@ -179,6 +179,16 @@ class ArenaTest(unittest.TestCase):
             arenas.put(GameFiles(None, self.original), "building", 3, 1, GREEN)
         self.assertFalse((self.mod / "rendering").exists())
 
+    def test_other_formats_become_the_one_of_the_destination(self):
+        for new in (dds(0x7E0, side=64, copies=7, kind=b"DXT5"), masks.to_dds(images.plain(images.read(dds(0x7E0, side=64, copies=7))))):
+            path, _, note = arenas.put(self.game(), "building", 3, 1, new)
+            texture = rpsgl.textures(Path(path).read_bytes())[0]
+            self.assertEqual((texture.kind, texture.copies), ("DXT1", 7))
+            self.assertIn("to DXT1", note)
+        self.put(self.original, "center", 5, rpsgl.single("centerlogo_5_cm", images.read(dds(side=64, copies=7, kind=b"DXT5"))))
+        path = arenas.put(self.game(), "center", 11, None, GREEN)[0]
+        self.assertEqual(rpsgl.textures(Path(path).read_bytes())[0].kind, "DXT5")
+
     def test_notes(self):
         self.put(self.mod, "building", 3, building((dds(side=64, copies=7, kind=b"DXT5"), "a", "diffuseTexture")))
         self.assertIn("see-through", arenas.put(self.game(), "building", 3, 1, GREEN)[2])

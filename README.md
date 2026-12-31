@@ -156,7 +156,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 
 **Arena textures (PS3).** The Textures tab of an arena shows everything drawn on it, with Import and Export for each picture.
 - The building and scoreboard screens go by the arena's Art ID, ice from above by its Bounce Map, and the center line by its Center Line. The center logo and championship banner go by the home team's Art ID, and the tunnel and spotlight by the numbers on its Team Data tab. If other arenas or teams use the same file, the tab says so.
-- The .dds can have another size or format than the old one: DXT1, DXT3 or DXT5 (BC1, BC2 or BC3), with sides that are powers of two up to 4096, and all mipmaps.
+- The .dds can have another size than the old one, with sides that are powers of two up to 4096, and all mipmaps. DXT1, DXT3, DXT5 (BC1, BC2 or BC3) and uncompressed ones are converted to the format of the texture they replace.
 - Importing changes the file in your mod folder, and the first one is kept beside it as a `.bak` file. If your mod doesn't have the file, it gets a changed copy of the original game's. The original game is never changed.
 - `editor/rpsgl.py` reads and changes the files. A building has about 40 textures and its 3D model in one file. The labels come from the names of the model's materials.
 
