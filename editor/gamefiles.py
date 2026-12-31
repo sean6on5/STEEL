@@ -82,6 +82,11 @@ PARTS = {
     "mask": "rendering/goaliehelmet/helmet_{}_2",
     "cage": "rendering/goaliehelmet/cage_{}_0_2",
     "neck": "rendering/goaliehelmet/throatprotector_{}_0_2",
+    # A skater's uniform, by the cut of the jersey: 0 is Classic and 1 is Edge. They're all posed for the same player.
+    "jersey": "rendering/jersey/jersey_0_{}_2_0_0_2",
+    "collarlaces": "rendering/jersey/jerseytie_0_{}_2",
+    "pants": "rendering/pant/pant_0_{}_0_2",
+    "socks": "rendering/sock/playersock_{}_2",
 }
 WORN = {
     "stick": "rendering/playerstick/texlib_{}",

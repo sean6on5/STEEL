@@ -5,16 +5,27 @@
 const gear3d = (() => {
   const VERTEX = `#version 300 es
     layout(location=0) in vec3 position; layout(location=1) in vec3 facing; layout(location=2) in vec2 place;
-    uniform mat4 view; uniform mat3 turn, pose; uniform vec3 from, to; out vec3 normal; out vec2 spot;
+    uniform mat4 view; uniform mat3 turn, pose; uniform vec3 from, to; out vec3 normal, point; out vec2 spot;
     void main() {
       normal = turn * (pose * facing);
       spot = place;
+      point = turn * (pose * (position - from) + to);
       gl_Position = view * vec4(pose * (position - from) + to, 1.0);
     }`;
   const FRAGMENT = `#version 300 es
     precision highp float;
-    in vec3 normal; in vec2 spot; out vec4 result;
-    uniform sampler2D details, mask0, mask1, mask2; uniform vec3 colors[9], under; uniform vec4 lens;
+    in vec3 normal, point; in vec2 spot; out vec4 result;
+    uniform sampler2D details, mask0, mask1, mask2, folds, print; uniform vec3 colors[9], under; uniform vec4 lens; uniform bool folded;
+    // The way a fold faces is stored along the texture, so this finds which way the texture runs here.
+    vec3 fold(vec3 n) {
+      // Some maps are darker than the game's own, so flat is what the whole map is on average: its smallest copy.
+      vec2 lean = (texture(folds, spot).ag - textureLod(folds, spot, 16.0).ag) * 2.0;
+      vec3 px = dFdx(point), py = dFdy(point);
+      vec2 sx = dFdx(spot), sy = dFdy(spot);
+      vec3 across = cross(py, n) * sx.x + cross(n, px) * sy.x, down = cross(py, n) * sx.y + cross(n, px) * sy.y;
+      float size = inversesqrt(max(max(dot(across, across), dot(down, down)), 1e-20));
+      return normalize(across * size * lean.x - down * size * lean.y + n * sqrt(max(1.0 - dot(lean, lean), 0.05)));
+    }
     vec3 dye(vec3 under, vec3 mask, vec3 a, vec3 b, vec3 c) {
       float all = mask.r + mask.g + mask.b;
       mask /= max(all, 1.0);
@@ -28,13 +39,20 @@ const gear3d = (() => {
       float solid = lens.a > 0.0 ? max(top.a, lens.a) : 1.0;
       if (lens.a > 0.0) color = lens.rgb;
       color = mix(color, top.rgb, top.a);
+      vec4 ink = texture(print, spot); // the name and numbers
+      color = color * (1.0 - ink.a) + ink.rgb;
       vec3 n = normalize(gl_FrontFacing ? normal : -normal);
+      if (folded) {
+        if (gl_FrontFacing) n = fold(n);
+        else color *= 0.35; // the inside of the clothes
+      }
       float light = 0.62 + 0.13 * n.y + 0.36 * max(dot(n, normalize(vec3(0.35, 0.55, 0.9))), 0.0);
       float shine = lens.a > 0.0 ? 0.45 * pow(max(dot(n, normalize(vec3(0.18, 0.28, 0.95))), 0.0), 40.0) : 0.0;
       result = vec4(min(color * light + shine, 1.0), min(solid + shine, 1.0));
     }`;
   const BACKGROUND = [0.349, 0.38, 0.42]; // glass needs something behind it. The same as in style.css.
-  const SAMPLERS = ["details", "mask0", "mask1", "mask2"];
+  const SAMPLERS = ["details", "mask0", "mask1", "mask2", "folds", "print"];
+  const [FOLDS, PRINT] = [4, 5];
   let gl, formats, uniforms, blank, clear;
   const shapes = new Map(); // by model name
   const skins = new Map(); // by model name and number
@@ -64,7 +82,7 @@ const gear3d = (() => {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl = null; return false; }
     gl.useProgram(program);
-    uniforms = Object.fromEntries(["view", "turn", "pose", "from", "to", "colors", "under", "lens", ...SAMPLERS].map((name) => [name, gl.getUniformLocation(program, name)]));
+    uniforms = Object.fromEntries(["view", "turn", "pose", "from", "to", "colors", "under", "lens", "folded", ...SAMPLERS].map((name) => [name, gl.getUniformLocation(program, name)]));
     SAMPLERS.forEach((name, i) => gl.uniform1i(uniforms[name], i));
     gl.enable(gl.DEPTH_TEST);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -134,6 +152,12 @@ const gear3d = (() => {
       gl.bindTexture(gl.TEXTURE_2D, made);
       for (let level = 0; level < copies; level++) {
         const [wide, high] = [Math.max(1, width >> level), Math.max(1, height >> level)];
+        if (kind === "BGRA") {
+          const pixels = new Uint8Array(data.slice(at, at += wide * high * 4));
+          for (let i = 0; i < pixels.length; i += 4) [pixels[i], pixels[i + 2]] = [pixels[i + 2], pixels[i]];
+          gl.texImage2D(gl.TEXTURE_2D, level, gl.RGBA, wide, high, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          continue;
+        }
         const size = Math.ceil(wide / 4) * Math.ceil(high / 4) * (kind === "DXT1" ? 8 : 16);
         gl.compressedTexImage2D(gl.TEXTURE_2D, level, formats[model === "visor" && kind === "DXT1" ? "CLEAR" : kind], wide, high, 0, new Uint8Array(data, at, size));
         at += size;
@@ -142,6 +166,20 @@ const gear3d = (() => {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       return made;
     });
+  });
+
+  /** Something the page has drawn, to go over a texture. `paint` gives a canvas, or null. */
+  const print = (key, paint) => once(skins, key, async () => {
+    const picture = await paint();
+    if (!picture || !start()) return null;
+    const made = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, made);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    return [made];
   });
 
   /** Lets go of the textures of one item, as its file has changed. */
@@ -161,7 +199,8 @@ const gear3d = (() => {
   }
 
   /** parts: [{ shape, skin, colors, pose, at }], with nine [red, green, blue] from 0 to 1, or for something
-      without textures { shape, plain }, with one. A visor's `lens` is its color and how solid it is.
+      without textures { shape, plain }, with one. Clothes have `cloth`: their second texture is their folds, and they
+      may have a `print`, from the function of that name, over the first. A visor's `lens` is its color and how solid it is.
       `around` is the shape whose middle it turns around, if not its own. `pose` has
       the columns of its rotation, and `at` is where the middle of the part goes. */
   function draw(parts, { turn, tilt, zoom }) {
@@ -213,8 +252,11 @@ const gear3d = (() => {
       gl.uniform4fv(uniforms.lens, part.lens || [0, 0, 0, 0]);
       SAMPLERS.forEach((_, i) => {
         gl.activeTexture(gl.TEXTURE0 + i);
-        gl.bindTexture(gl.TEXTURE_2D, part.skin ? part.skin[i] || blank : i ? blank : clear);
+        const own = i === PRINT ? part.print?.[0] || clear : i === FOLDS ? part.cloth && part.skin?.[1] || blank
+          : part.cloth && i ? blank : part.skin ? part.skin[i] || blank : i ? blank : clear;
+        gl.bindTexture(gl.TEXTURE_2D, own);
       });
+      gl.uniform1i(uniforms.folded, part.cloth && part.skin?.[1] ? 1 : 0);
       gl.uniformMatrix3fv(uniforms.pose, false, part.pose);
       gl.uniform3fv(uniforms.from, centers[n]);
       gl.uniform3fv(uniforms.to, part.at);
@@ -226,13 +268,13 @@ const gear3d = (() => {
     gl.depthMask(true); // clearing needs it
   }
 
-  const self = { canvas, get, start, shape, skin, renew, forget, draw, restored: null };
+  const self = { canvas, get, start, shape, skin, print, renew, forget, draw, restored: null };
   return self;
 })();
 
 const FRONT = { turn: -0.35, tilt: 0.2, zoom: 1 };
 const angle = { ...FRONT };
-const gearView = { goalie: "all", skater: "all", team: "all" }; // kept from player to player
+const gearView = { goalie: "all", skater: "all", team: "all", uniform: "all" }; // kept from player to player
 // Only goalies from before masks have this style, such as Terry Sawchuk, and the game has no model for it.
 const NO_MASK = 8;
 const UNTURNED = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -247,12 +289,14 @@ const upright = (seen) => {
 
 /** Gear in 3D, to turn around with the mouse. Null if there are no models for it, or this window can't draw it.
     `parts` has for each part { title, number, pieces }. `number` gives the one that's worn, and `pieces` the models
-    it's made of: { model, skin, colors, plain, around, extra, pose, at }. `skin` is where its textures are, and an
+    it's made of: { model, skin, colors, plain, around, extra, pose, at, cloth, print }. `print` is a key and what
+    draws it. `skin` is where its textures are, and an
     `extra` piece may be missing. `each` is the number of the model, for parts with several. `ready` gets what the colors need, if that has to be asked for first. */
 function gearPreview(page, who, parts, { ready, note } = {}) {
   const { canvas } = gear3d;
   const kinds = Object.keys(parts).filter((part) => parts[part].number() !== undefined);
-  if (!gear3d.start() || !kinds.some((part) => schema.models.some((name) => parts[part].models.test(name)))) return null;
+  // Parts without `models` have theirs in the game files.
+  if (!gear3d.start() || !kinds.some((part) => !parts[part].models || schema.models.some((name) => parts[part].models.test(name)))) return null;
 
   const missing = el("p", { class: "texture-none", role: "status" });
   const holder = el("div", { class: "gear3d-holder" });
@@ -272,9 +316,9 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
     const wanted = kinds.filter((part) => view === "all" || part === view);
     const [found] = await Promise.all([Promise.all(wanted.map(async (part) => {
       const pieces = await Promise.all(parts[part].pieces().map(async (piece) => {
-        const [shape, skin, around] = await Promise.all([gear3d.shape(piece.model),
-          piece.skin && gear3d.skin(...piece.skin), piece.around && gear3d.shape(piece.around)]);
-        return { ...piece, shape, skin, around: around || shape };
+        const [shape, skin, around, print] = await Promise.all([gear3d.shape(piece.model), piece.skin && gear3d.skin(...piece.skin),
+          piece.around && gear3d.shape(piece.around), piece.print && gear3d.print(...piece.print)]);
+        return { ...piece, shape, skin, around: around || shape, print };
       }));
       return { part, pieces };
     })), ready?.()]);
@@ -285,10 +329,11 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
     for (const { part, pieces } of found) {
       const bad = pieces.find((piece) => !piece.extra && !works(piece));
       if (!bad) shown.push(...pieces.filter(works));
+      else if (!parts[part].models) lacking.push(`Your game files have no ${bad.shape ? "texture" : "3D model"} for the ${parts[part].title.toLowerCase()}.`);
       else lacking.push(bad.shape ? `Your game files have no textures for ${part} #${parts[part].number()}.`
         : `There is no model for ${part}${parts[part].each ? ` #${parts[part].each()}` : ""} in the equipment models folder.`);
     }
-    gear3d.forget(new Set(kinds.flatMap((part) => parts[part].pieces().filter((piece) => piece.skin).map((piece) => piece.skin.join("/")))));
+    gear3d.forget(new Set(kinds.flatMap((part) => parts[part].pieces().flatMap((piece) => [piece.skin?.join("/"), piece.print?.[0]]).filter(Boolean))));
     missing.textContent = [...lacking, shown.length || !lacking.length ? note?.(view) : ""].filter(Boolean).join(" ");
     canvas.hidden = !shown.length;
     canvas.setAttribute("aria-label", `3D preview: ${view === "all" ? "full set" : parts[view].title}`);
@@ -316,7 +361,7 @@ function gearPreview(page, who, parts, { ready, note } = {}) {
   gear3d.restored = load;
   new ResizeObserver(redraw).observe(holder);
 
-  const views = [["all", "Full set"], ...kinds.map((part) => [part, parts[part].title])].map(([key, title]) =>
+  const views = [["all", who === "uniform" ? "Full uniform" : "Full set"], ...kinds.filter((part) => !parts[part].hidden).map((part) => [part, parts[part].title])].map(([key, title]) =>
     el("button", { type: "button", "data-view": key, onclick: () => { gearView[who] = key; press(); load(); } }, title));
   const press = () => views.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === gearView[who])));
   const node = el("div", { class: "preview3d" },

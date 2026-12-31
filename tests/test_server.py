@@ -510,7 +510,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/gear3d.js")[0], 200)
         for path in ("/../server.py", "/picture/head/..", "/picture/../1", "/picture/head/x", "/picture/mask/1_", "/picture/head",
                      "/api/texture/stick/x", "/api/texture/csv/1", "/api/model/../pads", "/api/model/pads_2",
-                     "/api/layers/pads/x", "/api/layers/skate/1", "/api/layers/pads/999", "/api/nothing"):
+                     "/api/layers/pads/x", "/api/layers/uniformjersey/1_0_0", "/api/layers/pads/1_0_0", "/api/layers/skate/1", "/api/layers/pads/999", "/api/nothing"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
 
 

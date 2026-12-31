@@ -362,6 +362,14 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 
 .art summary { cursor: pointer; }
 .art-box { padding-top: 8px; }
+.art-box.with-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 42%); gap: 16px; align-items: start; }
+.uniform-stage { position: sticky; top: 0; }
+.uniform-stage .preview3d { margin-top: 0; }
+.uniform-stage .gear3d { height: min(68vh, 620px); }
+@media (max-width: 1100px) {
+  .art-box.with-stage { grid-template-columns: minmax(0, 1fr); }
+  .uniform-stage { order: -1; position: static; }
+}
 .art-group + .art-group { margin-top: 16px; }
 .art-group > .art-tiles { margin-top: 8px; }
 .heads.art-choices .art-picture { display: grid; width: 100%; }

@@ -129,6 +129,24 @@ def png(game, key, numbers, widest=256):
         return None
 
 
+def layers(game, key, numbers, widest=2048):
+    """A uniform's picture and then its folds, if it has them, for the 3D model. None if the game files don't have it."""
+    find(key, numbers)
+    found = []
+    for part in (key, f"{key}folds"):
+        slot = ALL.get(part)
+        source = slot and slot.texture and game.texture_file(slot.path.format(*numbers))
+        data = source and game.bytes_of(source[1])
+        try:
+            picture = data and _read(slot, data, widest)
+        except ImageError:
+            picture = None
+        if not picture:
+            break
+        found.append(picture)
+    return found or None
+
+
 def export(game, key, numbers):
     """The picture as a .dds, and a name for the file."""
     slot = find(key, numbers)

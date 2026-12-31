@@ -1041,8 +1041,12 @@ def make_server(editor, port=0):
         def _layers(self, name):
             """Every size of every layer, one after the other. The header says what they are."""
             m = re.fullmatch(r"([a-z]+)(?:_([0-9]{1,5}))?/([0-9]{1,9})", name)
-            found = editor.game.layers(m[1], int(m[3]), int(m[2] or 0)) if m else None
-            if found and all(texture.kind in images.BLOCKS for texture in found):
+            uniform = re.fullmatch(r"([a-z]+)/([0-9]{1,9})_([0-9]{1,9})_([0-9]{1,9})", name)
+            if uniform and uniform[1] in teamart.SLOTS[teamart.UNIFORM]:
+                found = teamart.layers(editor.game, uniform[1], [int(n) for n in uniform.groups()[1:]])
+            else:
+                found = editor.game.layers(m[1], int(m[3]), int(m[2] or 0)) if m else None
+            if found and all(texture.kind in images.BLOCKS or uniform for texture in found):
                 about = [[t.kind, t.width, t.height, 1 + len(t.copies)] for t in found]
                 self._send(200, b"".join(t.pixels for whole in found for t in (whole, *whole.copies)),
                            "application/octet-stream", headers=[("X-Layers", json.dumps(about))])
