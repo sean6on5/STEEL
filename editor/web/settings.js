@@ -106,7 +106,7 @@ function settingsPage(prefs) {
         draw(true);
       };
       const first = el("select", { "aria-label": `${name} is made from`, onchange: () => change(first.value) },
-        option(["fixed", "The same for everyone"]),
+        option(["fixed", "A fixed number"]),
         original(code).clean !== undefined && option(["penalties", "Penalty minutes"]),
         el("optgroup", { label: "FHM rating" }, prefs.skills[role].map(option)));
       first.value = now.from ? now.from[0] : now.clean !== undefined ? "penalties" : "fixed";
@@ -124,8 +124,8 @@ function settingsPage(prefs) {
         : [el("td", { colspan: 3 }, el("div", { class: "row-buttons" }, now.fixed !== undefined
           ? ["Always", numberBox(`${name}, always`, now.fixed, [36, 99], (value) => put((all, old) => { old.fixed = Math.round(value); }).then(() => draw()))]
           : [numberBox(`${name} without penalties`, now.clean, [36, 130], (value) => put((all, old) => { old.clean = value; })),
-            "without any, less", numberBox(`${name} lost per minute`, now.perMinute, [0, 50], (value) => put((all, old) => { old.perMinute = value; })),
-            "per minute a game"]))];
+            "less", numberBox(`${name} lost per minute`, now.perMinute, [0, 50], (value) => put((all, old) => { old.perMinute = value; })),
+            "× PIM per game"]))];
       const reset = el("button", { type: "button", class: "remove", title: "Put the original back", "aria-label": `Put the original back for ${name}`,
         onclick: () => put((all) => { all[code] = structuredClone(original(code)); }).then(() => draw(true)) }, "↺");
       const results = el("td", { hidden: true });
