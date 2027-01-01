@@ -47,7 +47,6 @@ OTHER_TEAMS = ("rival1", "rival2", "affiliate")  # these store Teams.vfEq + 1, w
 # The conferences and divisions of the original NHL. The others only have numbers.
 CONFERENCES = {1: "Western", 2: "Eastern"}
 DIVISIONS = {3: "Pacific", 4: "Central", 5: "Atlantic", 6: "Metropolitan"}
-NO_LEAGUE = 15
 
 JERSEY_FIELDS = {
     "cut": Choice(f.JERSEYS, "cVLR", "Cut", f.JERSEY_CUTS),
@@ -131,10 +130,11 @@ class Teams:
         if key in OTHER_TEAMS:
             return options([(0, "None"), *((t["id"] + 1, t["name"]) for t in by_name)])
         if key == "league":
-            used = {r.get_int("xMjj") for r in self._records(f.TEAMS)}
+            used = {r.get_int("xMjj") or 0 for r in self._records(f.TEAMS)}
             named = [(n, league_names.get(group) or f.LEAGUES[group][1]) for n, group in enumerate(f.GAME_LEAGUES)]
-            more = sorted(n for n in used if n >= len(named) and n != NO_LEAGUE)
-            return options([*named, *((n, f"League {n}") for n in more), (NO_LEAGUE, "None")])
+            named += [(n, name) for n, (_, name) in f.MORE_GAME_LEAGUES.items()]
+            added = [(n, f"Added league {n}") for n in sorted(used) if n >= f.FIRST_ADDED_LEAGUE]
+            return options((n, f"{n}: {name}") for n, name in [*named, *added, (f.NO_LEAGUE, "None")])
         if key == "group":
             return options((n, name) for n, (_, name) in f.LEAGUES.items())
         code, known = FIELDS[key].code, CONFERENCES if key == "conference" else DIVISIONS

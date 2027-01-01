@@ -87,6 +87,10 @@ LEAGUES = {
 }
 LEAGUE_ORDER = list(LEAGUES)
 GAME_LEAGUES = LEAGUE_ORDER[:12]
+# The values of Teams.xMjj after those. Their teams are in the groups of other leagues. The last one, 15, has the
+# two EASHL teams, and mods put the teams they don't use there.
+MORE_GAME_LEAGUES = {12: ("PROS", "Top Prospects"), 13: ("CUSTOM", "Custom teams"), 14: ("WC", "Winter Classic")}
+NO_LEAGUE = 15
 OTHER_TEAMS = (35, 48)  # special and custom teams
 # Teams.xMjj values from here up are leagues added by mods.
 FIRST_ADDED_LEAGUE = 16
