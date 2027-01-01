@@ -22,6 +22,7 @@ from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
 from .fhm import PREPARED, Library, fold, nhl_only
 from .gamefiles import KINDS, SILHOUETTES, FolderError, GameFiles, game_root
+from .music import Music, convert
 from .player_form import EditError
 from .roster import Roster, RosterError
 from .settings import PARTS
@@ -36,6 +37,7 @@ STATIC = {
     "/icon.ico": ("../../STEEL.ico", "image/x-icon"),
     "/logos.js": ("logos.js", "text/javascript; charset=utf-8"),
     "/loc.js": ("loc.js", "text/javascript; charset=utf-8"),
+    "/music.js": ("music.js", "text/javascript; charset=utf-8"),
     "/namemaps.js": ("namemaps.js", "text/javascript; charset=utf-8"),
     "/teamcopy.js": ("teamcopy.js", "text/javascript; charset=utf-8"),
     "/team.js": ("team.js", "text/javascript; charset=utf-8"),
@@ -53,6 +55,7 @@ STATIC = {
 MAX_BODY = 1024 * 1024
 MAX_PHOTO = 24 * 1024 * 1024  # LARGEST in cards.py squared, as base64
 MAX_RINGS = 8 * 1024 * 1024  # seven rings as base64, and their logo
+MAX_SONG = 256 * 1024 * 1024  # 20 minutes of sound
 NUMBERS = r"[0-9]{1,6}(?:_[0-9]{1,6}){0,2}"
 
 
@@ -100,13 +103,15 @@ class Editor:
         self.lock = threading.RLock()
         self.drawing = threading.Lock()
         self.game = None
+        self.music = Music(settings.path.parent)
+        self.converting = threading.Lock()
         self.read_game()
 
     # ── Files ──────────────────────────────────────────────────────────────
 
     def dirty(self):
         return [db for db in {id(db): db for db in (
-            self.roster and self.roster.db, self.career and self.career.db, self.game.loc) if db}.values() if db.dirty]
+            self.roster and self.roster.db, self.career and self.career.db, self.game.loc, self.music) if db}.values() if db.dirty]
 
     def open(self, path, discard=False, project=None):
         """Opens a roster, with the mod folder and career stats of its project. A roster that is in just one project
@@ -120,6 +125,7 @@ class Editor:
                 having = [p["id"] for p in self.settings.projects() if _same(p["roster"], path)]
                 project = self.project if self.project in having else having[0] if len(having) == 1 else None
             self.roster, self.project, self.made_logos = roster, project, None
+            self.music.clear()
             self.read_game(fresh=True)
             self.career = Career(roster.db) if Career.has_stats(roster.db) else self._load_career(
                 self.career_path())
@@ -303,12 +309,13 @@ class Editor:
         loc = self.game.loc if self.game and not fresh else None
         self.game = GameFiles(folders.get("mod"), folders.get("original"), loc if loc and loc.dirty else None)
         self.league_names = self.game.leagues()
+        self.music.game = self.game
 
     def set_folder(self, kind, path=None):
         """Remembers a game folder. No path asks for one, and an empty one forgets it."""
         if kind not in KINDS:
             raise LookupError
-        if self.game.loc and self.game.loc.dirty:
+        if self.game.loc and self.game.loc.dirty or self.music.dirty:
             raise EditError("Save your changes first, then choose another folder.")
         if path is None:
             now = self.folder_paths()
@@ -575,6 +582,35 @@ class Editor:
     def made_logo(self, key):
         made = self.made_logos and self.made_logos[1].get(key)
         return images.png(images.rows(made)) if made else None
+
+    # ── Songs ──────────────────────────────────────────────────────────────
+
+    def songs(self):
+        with self.lock:
+            self.read_game()
+            return {**self.music.page(), "unsaved": self.state()["unsaved"]}
+
+    def put_song(self, slots, data, title, artist):
+        """Puts a song in the given places: a .wav that gets converted, or an .sps that is already."""
+        mod = self.game.roots.get("mod")
+        if data[:4] == b"RIFF":
+            with self.converting:  # it takes a while, and the rest of the editor keeps working
+                data = convert(data)
+        with self.lock:
+            if self.game.roots.get("mod") != mod:
+                raise EditError("Another mod was opened in the meantime, so the song wasn't put in.")
+            self.music.put(slots, data, title, artist)
+            return self.songs()
+
+    def change_songs(self, what, slots):
+        with self.lock:
+            (self.music.restore if what == "restore" else self.music.undo)(slots)
+            return self.songs()
+
+    def song_sound(self, number, original):
+        with self.lock:
+            song = self.music.song(number, original)
+        return self.music.player.wav(song)
 
     # ── Menu pictures made from textures ───────────────────────────────────
 
@@ -932,7 +968,7 @@ def make_server(editor, port=0):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Content-Security-Policy",
-                             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                             "default-src 'self'; media-src blob:; style-src 'self' 'unsafe-inline'; "
                              "frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
@@ -978,6 +1014,8 @@ def make_server(editor, port=0):
                 self._texture(path.split("/")[3:])
             elif path.startswith("/api/model/"):
                 self._model(path.removeprefix("/api/model/"))
+            elif m := re.fullmatch(r"/api/song/([0-9]{1,4})(/original)?", path):
+                self._answer(lambda: editor.song_sound(int(m[1]), bool(m[2])))
             elif path.startswith("/api/layers/"):
                 self._layers(path.removeprefix("/api/layers/"))
             elif path.startswith("/api/"):
@@ -1093,6 +1131,8 @@ def make_server(editor, port=0):
                     return editor.open_roster().lines(int(team))
                 case ["career", number]:
                     return editor.career_of(int(number))
+                case ["songs"]:
+                    return editor.songs()
                 case ["career-tool"]:
                     return editor.career_matches()
                 case ["career-tool", "file"]:
@@ -1171,6 +1211,11 @@ def make_server(editor, port=0):
                     if not body["jerseys"] or not all(re.fullmatch(r"[0-9]{1,6}(?:_[0-9]{1,6}){2}", key) for key in body["jerseys"]):
                         raise ValueError
                     return editor.make_previews([tuple(map(int, key.split("_"))) for key in dict.fromkeys(body["jerseys"])])
+                case ["songs", "player"]:
+                    editor.music.player.download()
+                    return editor.songs()
+                case ["songs", ("restore" | "undo") as what]:
+                    return editor.change_songs(what, [int(slot) for slot in body["slots"]])
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
             with editor.lock:
@@ -1212,7 +1257,11 @@ def make_server(editor, port=0):
 
         def _answer(self, work):
             try:
-                self._json(work())
+                answer = work()
+                if isinstance(answer, bytes):
+                    self._send(200, answer, "audio/wav")
+                else:
+                    self._json(answer)
             except LookupError as ex:
                 self._error(404 if type(ex) is LookupError else 400,
                             "Not found." if type(ex) is LookupError else "Bad request.")
@@ -1231,13 +1280,18 @@ def make_server(editor, port=0):
             if not self._allowed():
                 return
             length = int(self.headers.get("Content-Length") or 0)
-            most = MAX_PHOTO if self.path.startswith("/api/card/") else MAX_RINGS if self.path.startswith("/api/ring/") else MAX_BODY
+            url = urlsplit(self.path)
+            most = MAX_SONG if url.path == "/api/song" else MAX_PHOTO if self.path.startswith("/api/card/") else MAX_RINGS if self.path.startswith("/api/ring/") else MAX_BODY
             if not 0 < length <= most:
                 self.close_connection = True
                 return self._error(400, "Bad request.")
             raw = self.rfile.read(length)
 
             def work():
+                if url.path == "/api/song":  # the sound itself, as it's too long for JSON
+                    about = {key: values[0].strip() for key, values in parse_qs(url.query).items()}
+                    slots = [int(slot) for slot in about["slots"].split(",")]
+                    return editor.put_song(slots, raw, about.get("title", "")[:80], about.get("artist", "")[:80])
                 body = json.loads(raw)
                 if not isinstance(body, dict):
                     raise ValueError
