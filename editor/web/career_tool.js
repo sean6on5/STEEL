@@ -76,7 +76,8 @@ async function careerTool() {
   };
 
   // ── Leagues and teams ──
-  const tree = el("ul", { class: "tree", "aria-label": "Leagues and teams" }, db.leagues.map((league) => {
+  const withTeams = db.leagues.filter((league) => db.teams.some((t) => t.league === league.id));
+  const tree = el("ul", { class: "tree", "aria-label": "Leagues and teams" }, withTeams.map((league) => {
     const own = db.teams.filter((t) => t.league === league.id);
     const all = el("input", { type: "checkbox", onchange: () => {
       boxes.forEach((box) => { box.checked = all.checked; });

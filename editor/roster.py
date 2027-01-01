@@ -22,20 +22,26 @@ class RosterError(Exception):
     """The file can't be used. The message is written for the person."""
 
 
-def _moved(teams):
-    """Whether a mod made leagues of its own by moving NHL teams, such as one for each decade."""
-    return len({team.get_int("xMjj") for team in teams if team.get_int("iIBl") == 0}
-               & set(range(len(f.GAME_LEAGUES)))) > 1
+def _numbered(teams):
+    """Whether Teams.xMjj has the game's leagues, so that it goes before the group. It does if other leagues than the
+    NHL have their own number, or if a mod made leagues by moving NHL teams, such as one for each decade. Some
+    converters put everyone but the NHL in 15."""
+    own = {(number, group) for number, group in enumerate(f.GAME_LEAGUES) if group}
+    return (any((team.get_int("xMjj"), team.get_int("iIBl")) in own for team in teams)
+            or len({team.get_int("xMjj") for team in teams if team.get_int("iIBl") == 0} & set(range(len(f.GAME_LEAGUES)))) > 1)
 
 
-def _league_key(team, moved):
-    """A league is known by its number in f.LEAGUES. Teams a mod took out of every league are in "none"."""
+def _league_key(team, numbered):
+    """A league is known by its number in f.LEAGUES, or by "game-" and its Teams.xMjj if it isn't there. Teams a mod
+    took out of every league are in "none"."""
     number, group = team.get_int("xMjj") or 0, team.get_int("iIBl")
     if number >= f.FIRST_ADDED_LEAGUE:
         return f"added-{number}"
-    if not moved or group in f.OTHER_TEAMS:
-        return str(group)
-    return str(f.GAME_LEAGUES[number]) if number < len(f.GAME_LEAGUES) else "none"
+    if number in f.MORE_GAME_LEAGUES:
+        return f"game-{number}"
+    if numbered and number < len(f.GAME_LEAGUES):
+        return str(f.GAME_LEAGUES[number])
+    return str(group) if not numbered or group in f.OTHER_TEAMS else "none"
 
 
 def _league_label(key):
@@ -44,7 +50,18 @@ def _league_label(key):
     if key.startswith("added-"):
         number = key.split("-")[1]
         return f"L{number}", f"Added league {number}"
+    if key.startswith("game-"):
+        return f.MORE_GAME_LEAGUES[int(key.split("-")[1])]
     return f.LEAGUES.get(int(key), (f"G{key}", f"League group {key}"))
+
+
+def _league_number(key):
+    """What Teams.xMjj is in the game for a league, or None if it has no number of its own."""
+    if key == "none" or key == "48":
+        return f.NO_LEAGUE
+    if "-" in key:
+        return int(key.split("-")[1])
+    return f.GAME_LEAGUES.index(int(key)) if int(key) in f.GAME_LEAGUES else None
 
 
 def _league_sort(key):
@@ -53,6 +70,8 @@ def _league_sort(key):
         return 2, 0
     if key.startswith("added-"):
         return 1, int(key.split("-")[1])
+    if key.startswith("game-"):
+        return 0, int(key.split("-")[1])
     number = int(key)
     if number in f.LEAGUE_ORDER:
         return 3 if number in f.OTHER_TEAMS else 0, f.LEAGUE_ORDER.index(number)
@@ -132,7 +151,7 @@ class Roster:
     def _read_teams(self):
         arena_ids = {a["id"] for a in self.arenas}
         teams = []
-        moved = _moved(self._records(f.TEAMS))
+        numbered = _numbered(self._records(f.TEAMS))
         for r in self._records(f.TEAMS):
             arena = r.get_int("buDa")
             teams.append({
@@ -140,16 +159,18 @@ class Roster:
                 "name": r.get("YmkJ").strip() or r.get("QNTI").strip() or "Unnamed team",
                 "city": r.get("QNTI").strip(),
                 "abbr": r.get("xsnn").strip(),
-                "league": _league_key(r, moved),
+                "league": _league_key(r, numbered),
                 "group": r.get_int("iIBl"),
                 "arena": arena if arena in arena_ids else None,
                 "colors": [_color(r, ("ZXmA", "Mqej", "EUWQ")),
                            _color(r, ("XLfd", "iCHm", "qEvF"))],
             })
+        # The game's own leagues are there without teams too, so that it's clear which ones are free.
+        always = {*map(str, f.GAME_LEAGUES), *(f"game-{number}" for number in f.MORE_GAME_LEAGUES)}
         leagues = []
-        for key in sorted({t["league"] for t in teams}, key=_league_sort):
+        for key in sorted(always | {t["league"] for t in teams}, key=_league_sort):
             short, name = _league_label(key)
-            leagues.append({"id": key, "short": short, "name": name})
+            leagues.append({"id": key, "number": _league_number(key), "short": short, "name": name})
         return leagues, teams
 
     def _index_to_player(self):

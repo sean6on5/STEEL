@@ -67,6 +67,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
 - Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
+- The league lists start with the number the game uses, and always have all of the game's leagues, 0 to 14, also those without teams. 15 has the two EASHL teams, or the teams a mod doesn't use. Leagues a mod added, from 16 up, are there if they have a team.
 - New files are noticed when you open a roster or reload the window.
 
 **Player cards (PS3).** Drop a photo onto the card on a player's Personal Data tab to make a new one.

@@ -208,7 +208,7 @@ class List {
 // ── Sections ───────────────────────────────────────────────────────────────
 
 const id = { label: "ID", width: "64px", right: true, value: (r) => r.item.id };
-const leagueFilter = () => ({ name: "league", all: "All leagues", options: db.leagues.map((l) => [l.id, l.name]) });
+const leagueFilter = () => ({ name: "league", all: "All leagues", options: db.leagues.map((l) => [l.id, l.number === null ? l.name : `${l.number}: ${l.name}`]) });
 
 const SECTIONS = {
   players: {
