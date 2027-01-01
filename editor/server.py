@@ -823,6 +823,34 @@ class Editor:
             "rows": self.career.rows(pid, goalie),
         }
 
+    def copy_player(self, source, targets, keys):
+        """Copies some of a player to others. Besides what Roster.copy takes, `keys` can have "career"."""
+        roster, kept = self.open_roster(), []
+        keys = list(dict.fromkeys(keys))
+        targets = [pid for pid in dict.fromkeys(targets) if pid != source]
+        if "contract" in keys and any(map(roster.is_free, [source, *targets])):
+            keys.remove("contract")
+            kept.append("The contract wasn't copied, as free agents don't have one.")
+        career = "career" in keys
+        if career:
+            keys.remove("career")
+            if not self.career:
+                raise EditError("Choose the nhlng.db to keep career stats in first. The Career Data tab asks for it.")
+            for pid in (source, *targets):
+                roster.find(pid)
+            if len({roster.is_goalie(pid) for pid in (source, *targets)}) > 1:
+                raise EditError("Skaters and goalies can't be copied to each other.")
+            if not any(self.career.rows(source, roster.is_goalie(source)).values()):
+                career = False
+                kept.append("There were no career stats to copy.")
+        if keys or not (career or kept):
+            roster.copy(source, targets, keys)
+        if career:
+            self.career.copy(source, targets, roster.is_goalie(source))
+        about = [roster.player(pid) for pid in targets]
+        return {"copied": len(targets), "kept": kept,
+                "players": [{"player": a["player"], "jerseys": a["jerseys"]} for a in about]}
+
     def set_career(self, pid, changes):
         roster = self.open_roster()
         roster.find(pid)
@@ -1241,7 +1269,7 @@ def make_server(editor, port=0):
                     case ["lines", team, "fill"]:
                         answer = editor.open_roster().fill_lines(int(team), bool(body.get("startOver")))
                     case ["copy"]:
-                        answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
+                        answer = editor.copy_player(body["from"], body["to"], body["keys"])
                     case ["career", number]:
                         answer = editor.set_career(int(number), body)
                     case ["career-tool", "clear"]:

@@ -216,6 +216,22 @@ EQUIPMENT = {
         "keepStick": Flag(_G, "YLAC", "Keep stick if traded"),
     },
 }
+# What can be copied between players as one: a name for each group of values. "colors" are a goalie's gear colors.
+# The team a player's contract is with isn't here, as it goes with the team they're on.
+GROUPS = {goalie: {
+    "bio": ["first", "last", "born", "hand", "height", "weight", "city", "state", "nation", *([] if goalie else ["position"])],
+    "card": ["card", "hasCard"],
+    "appearance": ["head", "eyes", "skin", "card", "hasCard", "audio"],
+    "ratings": [key for key in ATTRIBUTES[goalie] if key.startswith("rating:")],
+    "potential": ["potential", "accuracy"],
+    "style": ["style"],
+    "habits": ["fights", *(["consistency", "puckPlaying", "paddleDown"] if goalie else ["shootPass", "defOff", "passCarry"])],
+    "equipment": [*EQUIPMENT[goalie], "colors"],
+    "draft history": ["junior", "draftTeam", "draftYear", "draftRound", "draftPick", "rookieNHL", "rookieAHL", "rookieCHL"],
+    "contract": ["capHit", "length", "status", "twoWay", "multiYear", "ufa", "extCapHit", "extLength", "extTwoWay"],
+} for goalie in (False, True)}
+# Values that can also be copied alone.
+COPIED_ALONE = {"head", "eyes", "skin", "audio", "jersey", "traits", "colors"}
 # Goalie lists built from what the roster's goalies wear, as nobody has named these numbers.
 WORN = {"goaliePads": "mIUA", "goalieBlocker": "Kmxz", "goalieTrapper": "OTJR", "goalieStick": "wXFx",
         "goalieMask": "JOlt"}

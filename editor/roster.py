@@ -671,24 +671,40 @@ class Roster:
         self.memberships = self._read_memberships()
 
     def copy(self, source, targets, keys):
-        """Copies equipment, colors or traits from one player to others of the same kind."""
+        """Copies some of a player's values, single ones or whole GROUPS, to others of the same kind."""
         self.find(source)
         goalie = self.is_goalie(source)
-        allowed = set(form.EQUIPMENT[goalie]) | {"traits", "colors"}
+        groups = form.GROUPS[goalie]
+        allowed = set(form.EQUIPMENT[goalie]) | form.COPIED_ALONE | set(groups)
         if not keys or not set(keys) <= allowed:
             raise EditError("Choose what to copy.")
         for pid in targets:
             self.find(pid)
             if self.is_goalie(pid) != goalie:
-                raise EditError("Skaters and goalies can't share equipment or traits.")
-        have = self.player(source)["values"]
-        wanted = {key: value for key, value in have.items()
-                  if key in keys or (key.startswith("color:") and "colors" in keys)}
+                raise EditError("Skaters and goalies can't be copied to each other.")
         targets = [pid for pid in targets if pid != source]
+        if "style" in keys and "bio" not in keys and not goalie and any(
+                self._is_defenseman(pid) != self._is_defenseman(source) for pid in targets):
+            raise EditError("Forwards and defensemen have different player styles. Untick Player Style to copy the rest.")
+        have, wanted = self.player(source)["values"], {}
+        for key in keys:
+            names = groups.get(key, [key])
+            found = {name: value for name, value in have.items()
+                     if name in names or (name.startswith("color:") and "colors" in names)}
+            if not found:
+                raise EditError(f"The player you're copying from has no {key} in the roster.")
+            wanted.update(found)
+        if wanted.get("born", "") is None:
+            del wanted["born"]  # not a real date
         # Work out every change first, so a refused one leaves everybody as they were.
         writes = [write for pid in targets for key, value in wanted.items()
                   for write in self._writes(pid, goalie, key, value)]
         for record, code, value in writes:
             record.set(code, str(value))
         self.db.dirty = self.db.dirty or bool(writes)
+        self.players = [self._player(p["id"]) if p["id"] in targets else p for p in self.players]
+        self.memberships = self._read_memberships()
         return len(targets)
+
+    def _is_defenseman(self, pid):
+        return f.POSITIONS.get(self._bios[pid].get_int("vjla")) == "D"

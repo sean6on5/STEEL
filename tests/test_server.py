@@ -177,6 +177,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/team/1/look", {"items": ["colors"]})[0], 400)
         self.assertEqual(self.json("GET", "/api/team/1/look/1")[0], 422)
 
+    def test_copy_a_player(self):
+        self.post("/api/open", {"path": self.roster})
+        body = {"from": 100, "to": [200], "keys": ["bio", "contract", "career"]}
+        self.assertEqual(self.post("/api/copy", body)[0], 422)  # no nhlng.db yet
+        self.assertEqual(self.json("GET", "/api/player/200")[1]["values"]["last"], "Pálffy")
+        self.post("/api/career-file", {"path": str(write_career_file(self.folder / "nhlng.db"))})
+        status, answer = self.post("/api/copy", body)
+        self.assertEqual((status, answer["copied"], answer["players"][0]["player"]["last"], answer["unsaved"]),
+                         (200, 1, "Gretzky", ["Roster.db", "nhlng.db"]))
+        self.assertEqual(len(answer["kept"]), 1)  # the contract, as 200 is a free agent
+        self.assertEqual(self.json("GET", "/api/career/200")[1]["rows"]["season"][0]["g"], 51)
+        self.assertEqual(self.post("/api/copy", {**body, "to": [300]})[0], 422)
+        status, answer = self.post("/api/copy", {"from": 400, "to": [100], "keys": ["career"]})
+        self.assertEqual((status, answer["kept"]), (200, ["There were no career stats to copy."]))
+        self.assertEqual(len(self.json("GET", "/api/career/100")[1]["rows"]["season"]), 1)
+
     def test_team_players(self):
         self.post("/api/open", {"path": self.roster})
         status, answer = self.post("/api/team/0/player/100", {"number": 12, "captaincy": "A"})

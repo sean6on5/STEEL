@@ -151,6 +151,52 @@ class EditTest(unittest.TestCase):
         with self.assertRaises(EditError):
             self.roster.copy(100, [400], ["stick"])  # has no equipment row
 
+    def test_copying_ratings(self):
+        before = self.roster.player(200)
+        self.assertEqual(self.roster.copy(100, [200], ["ratings"]), 1)
+        source, after = self.roster.player(100), self.reopened().player(200)
+        ratings = {key for key in source["values"] if key.startswith("rating:")}
+        self.assertEqual(len(ratings), 25)
+        for key, value in after["values"].items():
+            self.assertEqual(value, (source if key in ratings else before)["values"][key], key)
+        self.assertEqual(after["player"]["overall"], source["player"]["overall"])
+        listed = next(p for p in self.roster.players if p["id"] == 200)
+        self.assertEqual(listed["overall"], source["player"]["overall"])
+
+    def test_copying_a_player_style(self):
+        self.roster.copy(200, [100], ["style"])
+        team_rows = self.roster._roster_rows(100)
+        self.assertEqual([r.get_int("QgFs") for r in team_rows], [0, 0])
+        self.roster.edit(100, {"position": 3})
+        with self.assertRaisesRegex(EditError, "Untick Player Style"):
+            self.roster.copy(100, [200], ["ratings", "style"])
+        self.assertEqual(self.roster.copy(100, [200], ["ratings"]), 1)
+
+    def test_copying_from_a_player_without_ratings(self):
+        self.roster.db.dirty = False
+        with self.assertRaisesRegex(EditError, "has no ratings"):
+            self.roster.copy(400, [100], ["ratings"])
+        self.assertFalse(self.roster.db.dirty)
+
+    def test_copying_a_whole_player(self):
+        self.roster.edit(100, {"head": 7, "draftYear": 1979, "capHit": 50000})
+        teams = [(r.get_int("dXSB"), r.get_int("XSWT")) for r in self.roster._records("eGlu")]
+        keys = ["bio", "appearance", "jersey", "ratings", "style", "traits", "equipment", "draft history", "contract"]
+        self.assertEqual(self.roster.copy(100, [200], keys), 1)
+        source, after = self.roster.player(100), self.reopened().player(200)
+        own = {"proTeam"}
+        self.assertEqual({k: v for k, v in after["values"].items() if k not in own},
+                         {k: v for k, v in source["values"].items() if k not in own})
+        self.assertEqual((after["player"]["last"], after["player"]["team"], after["player"]["freeAgent"]), ("Gretzky", None, True))
+        self.assertEqual([(r.get_int("dXSB"), r.get_int("XSWT")) for r in self.roster._records("eGlu")], teams)
+
+    def test_copying_appearance(self):
+        before = self.roster.player(200)["values"]
+        self.roster.edit(100, {"head": 7})
+        self.roster.copy(100, [200], ["head", "card"])
+        after = self.roster.player(200)["values"]
+        self.assertEqual({k for k in after if after[k] != before[k]}, {"head", "card"})
+
 
 class CareerTest(unittest.TestCase):
     def setUp(self):
@@ -197,6 +243,15 @@ class CareerTest(unittest.TestCase):
         self.career.set_rows(100, False, {"season": []})
         self.career.db.save()
         self.assertEqual(self.open().rows(100, False)["season"], [])
+
+    def test_copying(self):
+        self.career.copy(100, [5, 200], False)
+        self.career.db.save()
+        again = self.open()
+        self.assertEqual(again.rows(5, False), again.rows(100, False))
+        self.assertEqual(again.rows(200, False), again.rows(100, False))
+        self.assertEqual([(r.get("wBIz"), r.get("vNbh")) for r in again.db.get_table("tsSy").records],
+                         [("6", "3"), ("101", "3"), ("201", "3")])
 
     def test_goalie_averages(self):
         self.career.set_rows(300, True, {"season": [self.row(1999, svp=0.937, gaa=1.87, min=3817)]})
