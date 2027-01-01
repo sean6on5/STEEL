@@ -431,7 +431,10 @@ function attributes(p) {
     const overall = fixed("");
     overall.title = "Estimated from the ratings. The game works out its own.";
     live(page, () => { overall.textContent = page.data.player.overall ?? ""; });
+    const skills = [["ratings", "Ratings"], ["potential", "Potential"], ["style", about(page, "style").label],
+      ["habits", page.data.goalie ? "Fights and habits" : "Fights and biases"], ["traits", "Traits"]];
     return [
+      el("div", { class: "row-buttons top" }, copyButtons(page, skills, "ratings")),
       fieldsOf(page, [["Overall (est.)", overall], "style", "potential", "accuracy", "fights", "consistency", "puckPlaying",
         ...(about(page, "paddleDown") ? [["", control(page, "paddleDown")]] : [])]),
       el("div", { class: "groups" }, kind.ratings.map((group) => box(group.name, group.keys.map(line)))),
@@ -480,11 +483,13 @@ function traits(page) {
 
 // ── Copying between players ────────────────────────────────────────────────
 
-function copyButtons(page, items) {
+/** With a `what`, the buttons name it, and there is none for the team, as teammates don't share ratings. */
+function copyButtons(page, items, what = "") {
+  const copy = what ? `Copy ${what}` : "Copy";
   return [
-    el("button", { type: "button", onclick: () => copyWith(page, items, "from") }, "Copy from…"),
-    el("button", { type: "button", onclick: () => copyWith(page, items, "to") }, "Copy to…"),
-    el("button", { type: "button", onclick: () => copyToTeam(page, items) }, "Copy to rest of team…"),
+    el("button", { type: "button", onclick: () => copyWith(page, items, "from") }, `${copy} from…`),
+    el("button", { type: "button", onclick: () => copyWith(page, items, "to") }, `${copy} to…`),
+    !what && el("button", { type: "button", onclick: () => copyToTeam(page, items) }, "Copy to rest of team…"),
   ];
 }
 
@@ -505,18 +510,23 @@ async function copyWith(page, items, direction) {
     { label: "First Name", value: (r) => r.item.first },
     { label: "Last Name", value: (r) => r.item.last },
     { label: "Pos", width: "52px", value: (r) => r.item.pos },
-    { label: "Team", width: "72px", value: (r) => db.team.get(r.item.team)?.abbr },
+    // The same player can be in the roster for several seasons, or for a club and a country.
+    { label: "Team", width: "72px", value: (r) => r.team?.abbr },
+    { label: "League", width: "120px", value: (r) => db.league.get(r.team?.league)?.name },
+    { label: "OVR", width: "52px", right: true, value: (r) => r.item.overall },
     { label: "ID", width: "64px", right: true, value: (r) => r.item.id },
   ], { label: "Players" });
   const reasons = ["Same name", "Teammate", "Same last name", ""];
   const rows = db.players.filter((p) => p !== me && (p.pos === "G") === (me.pos === "G")).map((p) => {
     const rank = p.key === me.key ? 0 : me.team !== null && p.team === me.team ? 1 : fold(p.last) === fold(me.last) ? 2 : 3;
-    return { key: String(p.id), item: p, rank, why: reasons[rank] };
+    const team = db.team.get(p.team);
+    const text = fold(`${nameOf(p)} ${team?.name ?? ""} ${team?.abbr ?? ""} ${db.league.get(team?.league)?.name ?? ""}`);
+    return { key: String(p.id), item: p, team, text, rank, why: reasons[rank] };
   });
-  const search = el("input", { type: "search", placeholder: "Search", "aria-label": "Search players", oninput: () => filter() });
+  const search = el("input", { type: "search", placeholder: "Search by name, team or league", "aria-label": "Search players", oninput: () => filter() });
   const filter = () => {
     const words = fold(search.value).split(/\s+/).filter(Boolean);
-    list.setRows(rows.filter((r) => words.every((w) => r.item.key.includes(w))));
+    list.setRows(rows.filter((r) => words.every((w) => r.text.includes(w))));
     if (!list.rows.some((r) => r.key === list.selected)) { list.selected = list.rows[0]?.key ?? null; list.reveal(); }
   };
   filter();
@@ -549,7 +559,9 @@ function copyNow(page, from, to, keys) {
       showProblem(null);
       setUnsaved(answer.unsaved);
       note(`Copied to ${answer.copied === 1 ? nameOf(db.player.get(to[0])) : `${answer.copied} players`}.`);
-      if (to.includes(page.id)) page.data = { ...page.data, values: (await api(`/api/player/${page.id}`)).values };
+      for (const player of answer.players) Object.assign(db.player.get(player.id), player); // their overalls
+      views.players?.list.draw();
+      if (to.includes(page.id)) page.data = { ...page.data, ...(await api(`/api/player/${page.id}`)) };
     } catch (error) {
       showProblem(error);
     }

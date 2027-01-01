@@ -671,24 +671,34 @@ class Roster:
         self.memberships = self._read_memberships()
 
     def copy(self, source, targets, keys):
-        """Copies equipment, colors or traits from one player to others of the same kind."""
+        """Copies equipment, colors, traits, ratings or the other SKILLS from one player to others of the same kind."""
         self.find(source)
         goalie = self.is_goalie(source)
-        allowed = set(form.EQUIPMENT[goalie]) | {"traits", "colors"}
+        skills = form.SKILLS[goalie]
+        allowed = set(form.EQUIPMENT[goalie]) | {"traits", "colors"} | set(skills)
         if not keys or not set(keys) <= allowed:
             raise EditError("Choose what to copy.")
         for pid in targets:
             self.find(pid)
             if self.is_goalie(pid) != goalie:
-                raise EditError("Skaters and goalies can't share equipment or traits.")
+                raise EditError("Skaters and goalies can't share equipment, ratings or traits.")
+        targets = [pid for pid in targets if pid != source]
+        if "style" in keys and not goalie and any(self._is_defenseman(pid) != self._is_defenseman(source) for pid in targets):
+            raise EditError("Forwards and defensemen have different player styles. Untick Player Style to copy the rest.")
+        names = {name for key in keys for name in skills.get(key, [key])}
         have = self.player(source)["values"]
         wanted = {key: value for key, value in have.items()
-                  if key in keys or (key.startswith("color:") and "colors" in keys)}
-        targets = [pid for pid in targets if pid != source]
+                  if key in names or (key.startswith("color:") and "colors" in names)}
+        if not wanted:
+            raise EditError("The player you're copying from doesn't have that in the roster.")
         # Work out every change first, so a refused one leaves everybody as they were.
         writes = [write for pid in targets for key, value in wanted.items()
                   for write in self._writes(pid, goalie, key, value)]
         for record, code, value in writes:
             record.set(code, str(value))
         self.db.dirty = self.db.dirty or bool(writes)
+        self.players = [self._player(p["id"]) if p["id"] in targets else p for p in self.players]  # the overalls
         return len(targets)
+
+    def _is_defenseman(self, pid):
+        return f.POSITIONS.get(self._bios[pid].get_int("vjla")) == "D"

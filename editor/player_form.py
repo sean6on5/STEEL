@@ -216,6 +216,13 @@ EQUIPMENT = {
         "keepStick": Flag(_G, "YLAC", "Keep stick if traded"),
     },
 }
+# What can be copied from the Attributes tab, besides traits: a name for each group of values.
+SKILLS = {goalie: {
+    "ratings": [key for key in ATTRIBUTES[goalie] if key.startswith("rating:")],
+    "potential": ["potential", "accuracy"],
+    "style": ["style"],
+    "habits": ["fights", *(["consistency", "puckPlaying", "paddleDown"] if goalie else ["shootPass", "defOff", "passCarry"])],
+} for goalie in (False, True)}
 # Goalie lists built from what the roster's goalies wear, as nobody has named these numbers.
 WORN = {"goaliePads": "mIUA", "goalieBlocker": "Kmxz", "goalieTrapper": "OTJR", "goalieStick": "wXFx",
         "goalieMask": "JOlt"}

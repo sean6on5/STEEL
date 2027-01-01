@@ -1241,7 +1241,9 @@ def make_server(editor, port=0):
                     case ["lines", team, "fill"]:
                         answer = editor.open_roster().fill_lines(int(team), bool(body.get("startOver")))
                     case ["copy"]:
-                        answer = {"copied": editor.open_roster().copy(body["from"], body["to"], body["keys"])}
+                        roster = editor.open_roster()
+                        answer = {"copied": roster.copy(body["from"], body["to"], body["keys"]),
+                                  "players": [p for p in roster.players if p["id"] in body["to"]]}
                     case ["career", number]:
                         answer = editor.set_career(int(number), body)
                     case ["career-tool", "clear"]:

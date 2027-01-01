@@ -151,6 +151,33 @@ class EditTest(unittest.TestCase):
         with self.assertRaises(EditError):
             self.roster.copy(100, [400], ["stick"])  # has no equipment row
 
+    def test_copying_ratings(self):
+        before = self.roster.player(200)
+        self.assertEqual(self.roster.copy(100, [200], ["ratings"]), 1)
+        source, after = self.roster.player(100), self.reopened().player(200)
+        ratings = {key for key in source["values"] if key.startswith("rating:")}
+        self.assertEqual(len(ratings), 25)
+        for key, value in after["values"].items():
+            self.assertEqual(value, (source if key in ratings else before)["values"][key], key)
+        self.assertEqual(after["player"]["overall"], source["player"]["overall"])
+        listed = next(p for p in self.roster.players if p["id"] == 200)
+        self.assertEqual(listed["overall"], source["player"]["overall"])
+
+    def test_copying_a_player_style(self):
+        self.roster.copy(200, [100], ["style"])
+        team_rows = self.roster._roster_rows(100)
+        self.assertEqual([r.get_int("QgFs") for r in team_rows], [0, 0])
+        self.roster.edit(100, {"position": 3})
+        with self.assertRaisesRegex(EditError, "Untick Player Style"):
+            self.roster.copy(100, [200], ["ratings", "style"])
+        self.assertEqual(self.roster.copy(100, [200], ["ratings"]), 1)
+
+    def test_copying_from_a_player_without_ratings(self):
+        self.roster.db.dirty = False
+        with self.assertRaisesRegex(EditError, "doesn't have that"):
+            self.roster.copy(400, [100], ["ratings"])
+        self.assertFalse(self.roster.db.dirty)
+
 
 class CareerTest(unittest.TestCase):
     def setUp(self):

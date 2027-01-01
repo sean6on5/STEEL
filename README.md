@@ -85,6 +85,11 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 **Team data.** The Team Data tab of a team changes its names, arena, colors, league, rivals and the numbers the game uses for its art, audio, tunnel and spotlight.
 - The game's menus take the names of teams from the language file, by the art abbreviation. Those are in their own box there. Match to the team name fills them in from the name, city and abbreviation, after showing you what changes.
 
+**Copy ratings from another player.** Use the buttons at the top of the Attributes tab when a player is in the roster more than once, such as for two seasons, or for a club and a country.
+- You tick what to copy: ratings, potential, player style, fights and biases (habits for goalies), and traits.
+- Players with the same name are listed first, with their team, league and overall. The search also takes a team or league.
+- Skaters and goalies can't share ratings, and forwards and defensemen can't share a player style.
+
 **Copy the look of another team.** The button on the Team Data tab copies logos, jerseys, equipment colors, mask paints and arena art from another team. You tick what to copy, and the window says what each part replaces.
 - Files are copied to this team's own numbers in your mod folder, so changing them later leaves the other team as it is. The first time a file is replaced, the old one is kept as a `.bak`.
 - If other teams or arenas use the same art ID, this one first gets an unused number, and they stay as they are.
