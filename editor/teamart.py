@@ -1,6 +1,6 @@
-"""The pictures of a team's logo and of its jerseys, pants, socks and helmet logos, to import and export as .dds.
+"""The pictures of a team's logo, its crowd, and its jerseys, pants, socks and helmet logos, to import and export as .dds.
 
-A logo goes by the team's art ID. A uniform goes by three numbers: the cut, the art ID and the variant of the jersey.
+A logo goes by the team's art ID, and so do the clothes and props of the crowd at its home games. A uniform goes by three numbers: the cut, the art ID and the variant of the jersey.
 """
 
 import re
@@ -12,7 +12,9 @@ from .images import ImageError
 
 # `path` has {0}, {1} and {2} for the numbers. `texture` finds the texture in files that have several.
 Slot = namedtuple("Slot", "title path texture see_through", defaults=(None, True))
-LOGO, UNIFORM = "logo", "uniform"
+LOGO, UNIFORM, CROWD = "logo", "uniform", "crowd"
+# The game only looks for the crowd of art IDs below this, and dresses everyone else's in the generic one.
+OWN_CROWDS, GENERIC_CROWD = 30, 998
 _JERSEY, _PANTS, _HELMET = ("rendering/jersey/texlib_{0}_{1}_{2}", "rendering/pant/texlib_{0}_{1}_{2}",
                             "rendering/logo/texlib_{1}_{0}_{2}")
 SLOTS = {
@@ -42,9 +44,15 @@ SLOTS = {
         "uniformhelmetb": Slot("Helmet logo 2", _HELMET, r"logo_\d+_\d+_\d+_1"),
         "uniformhelmetc": Slot("Helmet logo 3", _HELMET, r"logo_\d+_\d+_\d+_2"),
     },
+    CROWD: {
+        "crowdclothes": Slot("Clothes", "rendering/crowd/team_{0}_0_cm", r"team_\d+_0_cm", False),
+        "crowdjerseys": Slot("Clothes, all in jerseys", "rendering/crowd/team_{0}_1_cm", r"team_\d+_1_cm", False),
+        "crowdprops": Slot("Caps, towels and foam fingers", "rendering/crowd/prop_team_0_{0}_cm", r"prop_team_0_\d+_cm", False),
+        "crowdoutdoor": Slot("Outdoor game hats and scarves", "rendering/crowd/prop_team_1_{0}_cm", r"prop_team_1_\d+_cm", False),
+    },
 }
 ALL = {key: slot for slots in SLOTS.values() for key, slot in slots.items()}
-NUMBERS = {LOGO: 1, UNIFORM: 3}
+NUMBERS = {LOGO: 1, UNIFORM: 3, CROWD: 1}
 SIZES = "Save it with a width and height that are powers of two, with mipmaps."
 
 
@@ -97,6 +105,15 @@ def about(game, what, numbers):
                 pass
         # A file that is there without this picture in it can't get one.
         found.append({**one, "importable": bool(one["from"]) or not kind})
+    return found
+
+
+def crowds(game):
+    """{art ID: the keys of the crowd textures there are for it}"""
+    found = {}
+    for key, slot in SLOTS[CROWD].items():
+        for art, in game.numbers(_pattern(slot)[0]):
+            found.setdefault(art, []).append(key)
     return found
 
 
@@ -181,6 +198,9 @@ def _renumbered(slot, data, numbers):
     """A file made for other numbers, with the names of its textures changed to these."""
     if not slot.texture:
         return data
+    if len(numbers) == 1:  # the crowd's files have one texture, named like the file
+        name = slot.path.format(*numbers).rpartition("/")[2]
+        return rpsgl.renamed(data, lambda _: name)
     # The numbers come first in every name, and more can follow them.
     fresh = "_".join(str(numbers[i]) for i in _pattern(slot)[1])
     return rpsgl.renamed(data, lambda name: re.sub(r"^([a-z]+)_\d+_\d+_\d+", rf"\g<1>_{fresh}", name))
@@ -223,7 +243,8 @@ def put(game, key, numbers, dds):
             if not old:
                 raise ImageError("Neither game folder has a file to start this one from. "
                                  "Choose the folder of the original game first, under Game files.")
-            made_from = slot.path.format(*near).rpartition("/")[2]
+            if key not in SLOTS[CROWD]:  # those have nothing else in them
+                made_from = slot.path.format(*near).rpartition("/")[2]
             old = _renumbered(slot, old, numbers)
         if not slot.texture:
             return menuart.replace(old, new)
@@ -237,7 +258,7 @@ def put(game, key, numbers, dds):
 
 
 def _check(new, old):
-    """Uniform textures can get larger or smaller, but keep their shape."""
+    """Uniform and crowd textures can get larger or smaller, but keep their shape."""
     if new.width * old.height != new.height * old.width:
         raise ImageError(f"That DDS is {new.width} × {new.height}, which is another shape than the {old.width} × {old.height} "
                          f"it would replace. {SIZES}")

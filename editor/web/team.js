@@ -106,6 +106,7 @@ function teamData(t) {
       el("div", { class: "row-buttons" }, el("button", { type: "button", "data-focus": "copy-look", onclick: () => copyLook(page, t) }, "Copy the look of another team…"),
         el("button", { type: "button", "data-focus": "make-logos", onclick: () => makeLogos(page, t) }, "Make all logos from one…")),
       artBox(page, "logo", String(valueOf(page, "art")), "Logo textures"),
+      crowdBoxes(page),
       fieldsOf(page, ["name", "abbr", "city", ["Arena", arena], ["Color 1", color(0)], ["Color 2", color(1)]].map((entry) => typeof entry === "string" ? line(entry) : entry)),
       teamTexts(page, t),
       box("League", fieldsOf(page, ["league", "group", "conference", "division", "rival1", "rival2", "affiliate"].map(line)), control(page, "active")),
@@ -206,6 +207,7 @@ function artBox(page, what, numbers, title, jersey) {
     try {
       const { slots } = await api(`/api/art/${id}`);
       const tiles = (some) => el("div", { class: "art-tiles" }, some.map((s) => artTile(page, id, numbers, s, fill)));
+      if (what === "crowd") return inside.replaceChildren(...await crowdHead(page, numbers), tiles(slots));
       if (what === "logo") return inside.replaceChildren(tiles(slots)); // each is a file of its own
       inside.replaceChildren(...[...groupBy(slots, (s) => s.file).values()].map((some) => {
         const title = PIECES[some[0].key];
@@ -231,6 +233,82 @@ function artBox(page, what, numbers, title, jersey) {
   } },
     el("summary", { "data-focus": `art:${id}` }, title), el("div", { class: jersey ? "art-box with-stage" : "art-box" }, inside, stage));
   return node;
+}
+
+// The game only looks for the crowd of art IDs below the first, and gives every other home team the second.
+const OWN_CROWDS = 30, GENERIC_CROWD = 998;
+
+/** What the crowd wears and holds at a team's home games. Teams without a crowd of their own also get the one they share. */
+function crowdBoxes(page) {
+  const art = valueOf(page, "art");
+  if (art < OWN_CROWDS) return artBox(page, "crowd", String(art), "Crowd textures");
+  return [art !== GENERIC_CROWD && artBox(page, "crowd", String(art), "Crowd textures"),
+    artBox(page, "crowd", String(GENERIC_CROWD), `Generic crowd textures (${GENERIC_CROWD})`)];
+}
+
+/** What stands above the crowd textures: who else has them, and the button to copy others. */
+async function crowdHead(page, numbers) {
+  const { teams } = await api("/api/crowds");
+  const art = Number(numbers);
+  const others = db.teams.filter((team) => team.id !== page.id && teams[team.id] === art).map((team) => team.name);
+  const text = art === GENERIC_CROWD ? `The game uses these at the home games of every team with an art ID of ${OWN_CROWDS} or more, so a change shows for all of them.`
+    : art >= OWN_CROWDS ? `The original game never loads these. It only looks for a team's own crowd for art IDs 0 to ${OWN_CROWDS - 1}, and this team has ${art}, so its home games have the generic crowd below.`
+      : others.length ? `${others.slice(0, 3).join(", ")}${others.length > 3 ? ` and ${others.length - 3} more` : ""} ${others.length === 1 ? "has" : "have"} art ID ${art} too, so a change also shows for ${others.length === 1 ? "that team" : "those teams"}.` : "";
+  return [el("div", { class: "row-buttons" }, el("button", { type: "button", "data-focus": `art:crowd/${numbers}:copy`, onclick: () => copyCrowd(page, art) }, "Copy from another team…")),
+    text && el("p", { class: art >= OWN_CROWDS && art !== GENERIC_CROWD ? "hint warn" : "hint" }, text)].filter(Boolean);
+}
+
+/** Replaces crowd textures with those of another team. */
+async function copyCrowd(page, art) {
+  let known, slots;
+  try { [known, { slots }] = await Promise.all([api("/api/crowds"), api(`/api/art/crowd/${art}`)]); } catch (error) { return showProblem(error); }
+  const all = Object.keys(known.have).map(Number).filter((n) => n !== art).map((n) => {
+    const names = db.teams.filter((team) => known.teams[team.id] === n).map((team) => team.name);
+    const name = n === GENERIC_CROWD ? "Generic" : names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${names.length - 2} more` : "") || "No team";
+    return { art: n, name, have: known.have[n], text: fold(`${name} ${names.join(" ")} ${n}`) };
+  }).sort((a, b) => (a.art === GENERIC_CROWD) - (b.art === GENERIC_CROWD) || collator.compare(a.name, b.name));
+  const picked = await new Promise((resolve) => {
+    let chosen = null;
+    const ticks = slots.map((slot) => el("input", { type: "checkbox", value: slot.key, checked: true, onchange: () => draw() }));
+    const search = el("input", { type: "search", placeholder: "Search by team or art ID", "aria-label": "Search teams", oninput: () => draw() });
+    const results = el("div", { class: "results" });
+    const node = el("dialog", { class: "wide", "aria-label": "Copy crowd textures", onclose: () => { node.remove(); resolve(chosen); } },
+      el("h2", {}, "Copy crowd textures from another team"),
+      el("p", {}, "Tick what to copy, then choose a team. The files go into your mod folder right away, and the first old one of each is kept as a .bak file."),
+      el("div", { class: "row-buttons" }, slots.map((slot, i) => el("label", { class: "check" }, ticks[i], slot.title))),
+      search, results,
+      el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => node.close() }, "Cancel")));
+    const draw = () => {
+      const keys = ticks.filter((tick) => tick.checked).map((tick) => tick.value);
+      const words = fold(search.value).split(/\s+/).filter(Boolean);
+      const found = all.filter((one) => words.every((w) => one.text.includes(w)));
+      results.replaceChildren(el("div", { class: "heads art-choices crowd-choices" }, found.map((one) => {
+        const ready = keys.filter((key) => one.have.includes(key));
+        const shown = ready[0] || one.have[0];
+        return el("button", { type: "button", disabled: !ready.length, onclick: () => { chosen = { ...one, keys: ready }; node.close(); } },
+          el("span", { class: "art-picture" }, el("img", { src: `/picture/${shown}/${one.art}?${pictureRound}`, alt: "", loading: "lazy" })),
+          el("span", {}, one.name), el("span", { class: "quiet" }, `Art ID ${one.art}`),
+          ready.length > 0 && ready.length < keys.length && el("span", { class: "quiet" }, `Has ${ready.length} of these ${keys.length}`));
+      })));
+      if (!found.length) results.replaceChildren(el("p", {}, all.length ? "No team matches." : "Your game files have no other crowd textures."));
+    };
+    draw();
+    document.body.append(node);
+    node.showModal();
+  });
+  if (!picked) return;
+  note("Copying…");
+  const done = [];
+  try {
+    for (const key of picked.keys) done.push(await api(`/api/art/copy/${key}/${art}`, { from: String(picked.art) }));
+    showProblem(null);
+  } catch (error) {
+    showProblem(error);
+  }
+  const replaced = done.filter((one) => one.replaced).length;
+  note(done.length ? `Copied ${done.length} crowd ${done.length === 1 ? "texture" : "textures"} from ${picked.name} into your mod folder${replaced ? `, ${replaced} in place of old ones` : ""}.` : "");
+  pictureRound++;
+  if (teamSheet === page) page.build();
 }
 
 /** Another open box gets the 3D preview when the one that had it closes. */
