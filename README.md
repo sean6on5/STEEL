@@ -177,6 +177,12 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The goal horn, period horn and chant are the numbers in `audio/sfx`, such as `004_goal.abk`. Some numbers in the original game have no file there.
 - 999 is the plain power ring and bounce map. The Center Ice Logo is 0 for every arena in the original game.
 
+**Copy from another arena.** The button on the Arena Data tab brings over what another arena has. You tick what to copy.
+- The building, crowd data, enviro and jumbotron are copied in your mod folder under this arena's own Arena Art ID, with the names inside the files changed where they have the number. `stadium_[number].rvi` names the light effects of the arena it came from, so it is copied as it is and keeps using those.
+- If other arenas have the same Arena Art ID, this one first gets an unused one, and they stay as they are. The first time a file is replaced, the old one is kept as a `.bak`.
+- The bounce map, center line, power ring, puck and sounds only get the other arena's number, so both use the same file.
+- The name, city, capacity and attendance stay. The center ice logo, banner, tunnel and spotlight go by the home team, and come with Copy the look of another team.
+
 **Arena textures (PS3).** The Textures tab of an arena shows everything drawn on it, with Import and Export for each picture.
 - The building and scoreboard screens go by the arena's Art ID, ice from above by its Bounce Map, and the center line by its Center Line. The center logo and championship banner go by the home team's Art ID, and the tunnel and spotlight by the numbers on its Team Data tab. If other arenas or teams use the same file, the tab says so.
 - The .dds can have another size than the old one, with sides that are powers of two up to 4096, and all mipmaps. DXT1, DXT3, DXT5 (BC1, BC2 or BC3) and uncompressed ones are converted to the format of the texture they replace.

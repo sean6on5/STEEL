@@ -27,7 +27,7 @@ from .music import Music, convert
 from .player_form import EditError
 from .roster import Roster, RosterError
 from .settings import PARTS
-from .teamcopy import Copier
+from .teamcopy import ArenaCopier, Copier
 
 WEB = Path(__file__).parent / "web"
 STATIC = {
@@ -685,6 +685,20 @@ class Editor:
         finally:
             self.read_game()
 
+    def arena_look(self, arena, source):
+        """What there is to copy from another arena."""
+        with self.lock:
+            self.read_game()
+            return {"groups": ArenaCopier(self.open_roster(), self.game, source, arena).plan()}
+
+    def copy_arena_look(self, arena, source, items):
+        self.read_game()
+        try:
+            copied = ArenaCopier(self.open_roster(), self.game, source, arena).copy(items)
+        finally:
+            self.read_game()
+        return {**self.edit_arena(arena, {}), "copied": copied}
+
     def crowds(self):
         """Which crowd textures there are, and the art ID of each team, to choose whose to copy."""
         with self.lock:
@@ -1231,6 +1245,8 @@ def make_server(editor, port=0):
                     return editor.arena_textures(int(arena))
                 case ["arena", arena, "ring"]:
                     return editor.arena_ring(int(arena))
+                case ["arena", arena, "look", source]:
+                    return editor.arena_look(int(arena), int(source))
                 case ["arena", arena, "data"]:
                     return editor.arena(int(arena))
                 case ["art", what, numbers] if re.fullmatch(NUMBERS, numbers):
@@ -1355,6 +1371,8 @@ def make_server(editor, port=0):
                         answer = editor.edit_team(int(team), what, body)
                     case ["arena", arena]:
                         answer = editor.edit_arena(int(arena), body["changes"])
+                    case ["arena", arena, "look"]:
+                        answer = editor.copy_arena_look(int(arena), body["from"], body["items"])
                     case ["loc"]:
                         answer = editor.edit_texts(body["changes"])
                     case ["transactions"]:

@@ -52,6 +52,15 @@ NUMBERS = {
     "ring": ("Power ring", f.ARENAS, "rgEi"),
     "puck": ("Puck", f.ARENAS, "ZGZN"),
 }
+# What else there is to copy between arenas, as it is: key: (group, title, columns of Arenas)
+ARENA_VALUES = {
+    "kind": ("Arena", "Arena type and stanchions", ("dxQr", "TeAh")),
+    "goal": ("Sound", "Goal horn", ("KRxJ",)),
+    "period": ("Sound", "Period horn", ("ClpB",)),
+    "chant": ("Sound", "Chant", ("psTs",)),
+    "cityAudio": ("Sound", "City audio", ("UAEa",)),
+    "arenaAudio": ("Sound", "Arena audio", ("ouSN",)),
+}
 # How the textures of a file are named, if that isn't like the file.
 INSIDE = {"rendering/jumbotron/texlib_{}": r"^(jumbotron_screen_\d+_)\d+(?=_|$)"}
 UNIFORM = ("uniformmenu", "uniformjersey", "uniformplaces", "uniformpants", "uniformsocks", "uniformhelmet")  # one for each file
@@ -80,6 +89,8 @@ def _renumbered(file, data, number):
 
 class Copier:
     """One copy from the team `source` to the team `target`. With `keep`, none of the target's own jerseys are replaced."""
+
+    what = "team"
 
     def __init__(self, roster, game, source, target, keep=False):
         self.roster, self.game, self.keep = roster, game, bool(keep)
@@ -182,7 +193,7 @@ class Copier:
         for key, (title, files) in parts.items():
             found = self._found(files, number["from"]) if number else []
             same = number and number["from"] == number["now"]
-            about = ("Your game files don't have these." if not found else "Both use the same files now. Copying gives this team its own."
+            about = ("Your game files don't have these." if not found else f"Both use the same files now. Copying gives this {self.what} its own."
                      if same else "")
             ready = bool(found) and number["to"] is not None
             if key == "crowd" and ready and number["to"] >= teamart.OWN_CROWDS:
@@ -285,19 +296,14 @@ class Copier:
         """Copies the chosen items. The files are written right away, and the roster is only changed, not saved.
         Everything is read and checked first, so that nothing is written if any of it can't be done.
         Returns {"files": how many, "replaced": how many of them the mod had, "notes"}."""
-        items = {item["key"]: item for group in self.plan() for item in group["items"]}
-        keys = set(keys)
-        if not keys or not all(key in items and items[key]["ready"] for key in keys):
-            raise EditError("Some of that can't be copied any more. Close this and open it again." if keys else "Choose what to copy.")
+        keys = self._chosen(keys)
         moves = {row: move for row, move in self.moves.items() if f"jersey:{row}" in keys}
         writes = [*self._part_files(ART_PARTS, self.art, keys), *self._part_files(ARENA_PARTS, self.arena, keys),
                   *(write for move in moves.values() for write in self._jersey_files(move))]
-        if writes and not self.game.roots.get("mod"):
-            raise FolderError(self.game.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
         self._check_room(moves)
         gear = {kind: self._gear(kind, moves) for kind in f.TEAM_GEAR_KINDS if kind in keys}
         self._check_gear(gear)
-        ready = [(path, ending, self._read(path_from, ending, change)) for path_from, path, ending, change in writes]
+        ready = self._prepare(writes)
         replaced = sum(self._write(path, ending, data) for path, ending, data in ready)
 
         notes = self._list_jerseys(moves)
@@ -306,6 +312,20 @@ class Copier:
         self._store_numbers(keys)
         self.roster.renewed_teams()
         return {"files": len(ready), "replaced": replaced, "notes": notes}
+
+    def _chosen(self, keys):
+        """The keys as a set, if all of them can be copied."""
+        ready = {item["key"] for group in self.plan() for item in group["items"] if item["ready"]}
+        keys = set(keys)
+        if not keys or not keys <= ready:
+            raise EditError("Some of that can't be copied any more. Close this and open it again." if keys else "Choose what to copy.")
+        return keys
+
+    def _prepare(self, writes):
+        """Reads the files of `_part_files` and the like, and returns [(path, ending, data)] for `_write`."""
+        if writes and not self.game.roots.get("mod"):
+            raise FolderError(self.game.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
+        return [(path, ending, self._read(path_from, ending, change)) for path_from, path, ending, change in writes]
 
     def _part_files(self, parts, number, keys):
         """[(path to copy from, path, ending, change)]. A team or arena that gets a new number keeps what isn't copied."""
@@ -443,3 +463,48 @@ class Copier:
                 writes.append(("hDRl", self.arena["to"]))
             if mine is not None:
                 self.teams._write(mine, writes)
+
+
+class ArenaCopier(Copier):
+    """One copy from the arena `source` to the arena `target`, whoever plays there."""
+
+    what = "arena"
+
+    def __init__(self, roster, game, source, target):
+        self.roster, self.game, self.teams = roster, game, roster.team_data
+        if source == target:
+            raise EditError("Choose another arena to copy from.")
+        by_id = {r.get_int("vfEq"): r for r in roster._records(f.ARENAS)}
+        if source not in by_id or target not in by_id:
+            raise EditError("That arena isn't in this roster.")
+        self.of = {f.TEAMS: [None, None], f.ARENAS: [by_id[source], by_id[target]]}
+        self.names = {f.ARENAS: {a["id"]: a["name"] for a in roster.arenas}}
+        self.source, self.target, self.art = source, target, None
+        self.arena = self._number(f.ARENAS, "hDRl", ARENA_PARTS)
+
+    def plan(self):
+        arena, notes = self.arena, []
+        if arena and arena["others"]:
+            notes.append(f"{_list(arena['others'])} {'has' if len(arena['others']) == 1 else 'have'} Arena Art ID {arena['now']} too, so this "
+                         + (f"arena gets one of its own, {arena['to']}, and they stay as they are." if arena["to"] is not None
+                            else "arena needs one of its own, but none is left."))
+        groups = {"Arena": self._file_items(ARENA_PARTS, arena) + self._number_items(f.ARENAS), "Sound": []}
+        for key, (group, title, codes) in ARENA_VALUES.items():
+            theirs, mine = ([r.get_int(code) for code in codes if r.get_int(code) is not None] for r in self.of[f.ARENAS])
+            if mine:
+                about = "Both have the same." if theirs == mine else f"{theirs[0]}, in place of {mine[0]}." if len(mine) == 1 else ""
+                groups[group].append({"key": key, "title": title, "about": about, "ready": theirs != mine, "on": theirs != mine})
+        return [{"title": title, "note": " ".join(notes) if title == "Arena" else "", "items": items}
+                for title, items in groups.items() if items]
+
+    def copy(self, keys):
+        """Like that of a team."""
+        keys = self._chosen(keys)
+        ready = self._prepare(self._part_files(ARENA_PARTS, self.arena, keys))
+        replaced = sum(self._write(path, ending, data) for path, ending, data in ready)
+        self._store_numbers(keys)
+        theirs, mine = self.of[f.ARENAS]
+        self.teams._write(mine, [(code, theirs.get_int(code)) for key, (_, _, codes) in ARENA_VALUES.items() if key in keys
+                                 for code in codes if theirs.get_int(code) is not None])
+        self.roster.renewed_arenas()
+        return {"files": len(ready), "replaced": replaced, "notes": []}

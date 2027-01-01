@@ -15,7 +15,7 @@ from tests.test_teamart import CLEAR, menu, packed
 FROM, TO = 0, 1  # Edmonton, with art ID 11, and Oulu, which gets art ID 12
 
 
-class TeamCopyTest(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -56,12 +56,6 @@ class TeamCopyTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
-    def copier(self, keep=False):
-        return Copier(self.roster, GameFiles(self.mod, self.original), FROM, TO, keep)
-
-    def items(self, keep=False):
-        return {item["key"]: item for group in self.copier(keep).plan() for item in group["items"]}
-
     def files(self):
         return {p.relative_to(self.mod).as_posix(): p.read_bytes() for p in self.mod.rglob("*") if p.is_file()}
 
@@ -73,6 +67,14 @@ class TeamCopyTest(unittest.TestCase):
 
     def name_in(self, path):
         return rpsgl.textures((self.mod / path).read_bytes())[0].name
+
+
+class TeamCopyTest(Fixture):
+    def copier(self, keep=False):
+        return Copier(self.roster, GameFiles(self.mod, self.original), FROM, TO, keep)
+
+    def items(self, keep=False):
+        return {item["key"]: item for group in self.copier(keep).plan() for item in group["items"]}
 
     def test_files_go_under_the_other_teams_numbers(self):
         before = self.files()
