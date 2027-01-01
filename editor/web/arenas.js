@@ -7,14 +7,17 @@ let arenaRound = 0; // goes up when a file has changed, as the window keeps the 
 
 function arenaData(a) {
   const node = el("div", { class: "page arena-data" });
+  const show = (answer) => {
+    page.data = answer;
+    setUnsaved(answer.unsaved);
+    Object.assign(a, answer.arena);
+  };
   const page = { id: a.id, data: null, fields: schema.arena.fields, redraw: [], send: (changes) => inTurn(async () => {
     try {
       const answer = await api(`/api/arena/${a.id}`, { changes });
-      page.data = answer;
-      setUnsaved(answer.unsaved);
-      showProblem(null);
       const renamed = a.name !== answer.arena.name || a.city !== answer.arena.city;
-      Object.assign(a, answer.arena);
+      show(answer);
+      showProblem(null);
       if (renamed) {
         a.key = fold(`${a.name} ${a.city}`);
         views.arenas?.list.draw();
@@ -46,6 +49,10 @@ function arenaData(a) {
       fieldsOf(page, ["name", "city", "capacity", "attendance", "type", ["Arena ID", fixed(String(a.id))],
         ["Home Teams", el("div", {}, teams.length ? teams.map((t) => el("div", {}, linkTo("teams", t))) : "None")]]),
       control(page, "stanchion"),
+      el("div", { class: "row-buttons" }, el("button", { type: "button", onclick: () => copyArena(a, (answer) => {
+        show(answer);
+        page.redraw.forEach((draw) => draw());
+      }) }, "Copy from another arena…")),
       box("Art", lines(["art", "line", "logo", "bounce", "ring", "puck"])),
       box("Sound", lines(["cityAudio", "arenaAudio", "chant", "goal", "period"])),
     ].filter(Boolean);
