@@ -16,6 +16,7 @@ from tests.make_roster import write_career_file, write_roster
 from tests.test_gamefiles import card, language
 from tests.test_logos import square
 from tests.test_masks import PATH, dds
+from tests.test_music import ORIGINAL, bank, song
 from tests.test_namemaps import drawn
 from tests.test_namemaps import file as name_map
 from tests.test_teamart import menu
@@ -61,6 +62,30 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.json("GET", "/api/player/999")[0], 422)
         self.assertEqual(self.json("GET", "/api/player/x")[0], 400)
         self.assertEqual(Settings(self.settings_path).recent(), [self.roster])
+
+    def test_songs(self):
+        self.assertFalse(self.json("GET", "/api/songs")[1]["ready"])
+        for part in ("mod", "original"):
+            (self.folder / part / "fe").mkdir(parents=True)
+            self.assertEqual(self.post(f"/api/folder/{part}", {"path": str(self.folder / part)})[0], 200)
+        folder = self.folder / "original/audio/music"
+        folder.mkdir(parents=True)
+        for name, data in zip(("music_samples.sbs", "music_samples.sbr"), bank(ORIGINAL)):
+            (folder / name).write_bytes(data)
+        self.assertEqual(len(self.json("GET", "/api/songs")[1]["songs"]), 3)
+        self.assertEqual(self.request("POST", "/api/song?slots=1", song("n"), token=None)[0], 403)
+        self.assertEqual(self.json("POST", "/api/song?slots=x", song("n"))[0], 400)
+        self.assertEqual(self.json("POST", "/api/song?slots=1", b"nothing")[0], 422)
+        status, page = self.json("POST", "/api/song?slots=1&title=A%20%26%20B&artist=Me", song("n"))
+        self.assertEqual((status, page["unsaved"], page["songs"][1]["waiting"]["title"]), (200, ["music_samples.sbs"], "A & B"))
+        self.assertEqual(self.post("/api/folder/mod", {"path": ""})[0], 422)  # not with unsaved songs
+        self.assertEqual(self.post("/api/songs/undo", {"slots": [1]})[1]["unsaved"], [])
+        self.json("POST", "/api/song?slots=1", song("n"))
+        self.assertEqual(self.post("/api/save", {})[1]["unsaved"], [])
+        self.assertIn(song("n"), (self.folder / "mod/audio/music/music_samples.sbs").read_bytes())
+        with mock.patch("editor.music.Player.wav", lambda player, data: b"RIFF" + data):
+            self.assertEqual(self.request("GET", "/api/song/1/original"), (200, b"RIFF" + ORIGINAL[1] + bytes(4)))
+            self.assertEqual(self.request("GET", "/api/song/1", token=None)[0], 403)
 
     def test_name_maps(self):
         for part in ("mod", "original"):

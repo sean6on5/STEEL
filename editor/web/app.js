@@ -249,6 +249,7 @@ const SECTIONS = {
     matches: () => true,
     tabs: { "Arena Data": arenaData, Textures: arenaTextures, "Power Ring": arenaRing },
   },
+  music: MUSIC_SECTION,
   loc: LANGUAGE_SECTION,
 };
 
@@ -473,6 +474,7 @@ async function loadRoster() {
   const [index, lists] = state.file ? await Promise.all([api("/api/index"), api("/api/schema")]) : [];
   db = index ? prepare(index) : null;
   texts = null;
+  forgetSongs();
   handPicked = { picks: new Map(), done: new Map() };
   schema = lists;
   sheet = null;
@@ -515,7 +517,7 @@ function gameFolders(changed = () => {}) {
     el("p", {}, "Player cards, equipment and league names come from your mod, and from the original game where your mod has none. "
       + (state.project ? "The mod folder is this project's own, and all projects share the original game. "
         : state.projects.length ? "Each project has its own mod folder. The one here is for rosters that aren't in a project. " : "")
-      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that masks you import and texts you change are saved in your mod."),
+      + "Use an exported PS3 or Xbox 360 game. The editor only reads these folders, except that masks you import, and songs and texts you change, are saved in your mod."),
     ...state.folders.map(({ kind, path, problem, found }) => {
       if (wrong?.kind === kind) [path, problem] = [wrong.path ?? path, wrong.message];
       const input = el("input", { type: "text", id: `folder-${kind}`, spellcheck: "false", placeholder: "No folder chosen",
@@ -566,7 +568,9 @@ $("project").addEventListener("click", async () => {
 /** Gets the lists again, and shows one player, team or arena: the one on screen, or a player that was just added. */
 async function reloadLists(name = current, id = views[name]?.row?.item.id) {
   texts = null;
+  forgetSongs();
   delete views.loc;
+  delete views.music;
   if (PAGES[name] || SECTIONS[name].load) { schema = await api("/api/schema"); await refreshLists(); return showSection(name); }
   const [index, lists] = await Promise.all([api("/api/index"), api("/api/schema")]);
   db = prepare(index);
@@ -631,6 +635,7 @@ async function save(force = false) {
     const result = await api("/api/save", { force });
     setUnsaved(result.unsaved);
     showProblem(null);
+    if (songs?.items.some((song) => song.waiting)) await loadSongs();
     note(`Saved ${names}.`);
     return true;
   } catch (error) {
@@ -650,6 +655,7 @@ async function saveAs() {
     Object.assign(state, result);
     setUnsaved(result.unsaved);
     showFile();
+    if (songs?.items.some((song) => song.waiting)) await loadSongs();
     note(`Saved ${state.file.name}.${state.project ? " The project opens this file from now on." : ""}`);
   } catch (error) {
     showProblem(error);

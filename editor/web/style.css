@@ -475,3 +475,17 @@ dialog.map input[type="text"], dialog.map label select { height: 28px; padding: 
 .dial > output { font-variant-numeric: tabular-nums; }
 .dial > input { grid-column: 1 / -1; width: 100%; margin: 0; }
 .rink { display: block; width: 100%; height: auto; margin-bottom: 6px; background: #1c2830; }
+
+.song > dl { margin-bottom: 0; }
+.song .form.one { grid-template-columns: 96px minmax(0, 1fr); }
+.song dt { color: var(--quiet); }
+.song dd { margin: 0; }
+.song audio { display: block; width: 100%; max-width: 560px; height: 40px; }
+.song-waiting { font-weight: 600; }
+.song .replace { max-width: 640px; padding: 8px 16px 16px; border: 1px solid var(--edge); }
+.song .replace.over { background: var(--select); border-color: var(--select-edge); }
+.song .replace > * + * { margin-top: 12px; }
+.song .replace p { margin-bottom: 0; }
+.song .time > input { flex: 0 0 80px; width: 80px; }
+.song .volume > input { flex: 0 1 260px; }
+.song .volume > span { min-width: 64px; }

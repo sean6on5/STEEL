@@ -62,7 +62,7 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - A roster that is in one project opens that project, also when you open it as a file. Other rosters use the mod folder that is set on the start screen.
 - Removing a project only takes it off the list. Its files stay.
 
-**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that textures you import, cards you make and texts you change go into your mod.
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that textures you import, cards you make, and songs and texts you change go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
@@ -122,6 +122,15 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Save writes it with everything else. The first save keeps your old file as `nhl_eng_us.db.bak`. If your mod has no loose file, it gets one, as a copy of the one the game would use. The original game is never changed.
 - Texts can be added, for example for a new art abbreviation or a jersey's own name, `VINTAGE_[cut]_[art ID]_[variant]`. The Jerseys tab has a box for those names too.
 - A text can only have characters that are in the file already. That's all but a few, such as ` and ~.
+
+**Music.** This tab lists the 239 songs in `audio/music/music_samples.sbs`: the menus, arenas, goals, organ, anthems and NHL 94 mode. You can listen to them, replace them and put the original's back.
+- Choose or drop a WAV, MP3, M4A or FLAC. You can trim it, change its volume or match the original's, and listen before it's converted. An `.sps` that is converted already goes in as it is.
+- A song in the menus is in the file three or four times, and those change together. Its title and artist go into `music_musicboxdata.bin`, where the menus get them.
+- Songs wait until you save, as the whole file of about 300 MB is written again each time. The first save keeps your mod's old files as `.bak`. If your mod has no songs yet, it gets a copy of the original's with yours in it.
+- The converter is in `tools/sx`, and its README says where each file is from. It needs Windows. To listen to songs from the game, the tab offers to download [vgmstream](https://github.com/vgmstream/vgmstream), which goes in the same folder as the editor's settings.
+- PS3 and Xbox 360 mods both work, as their songs have the same format. The list of what each song is, `editor/songs.json`, is from Sean's sound tables and is for NHL Legacy. Other games with this format show plain numbers.
+- Goal horns, period horns, chants and commentary are in other files, and can't be changed here.
+- The code is based on the music page Sean made for the RinkSide launcher, which is under the MIT License, Copyright (c) 2026 RinkSide contributors.
 
 **Numbers and captains.** The Roster tab of a team changes them for that team only. A player can wear another number on another team. A team has one captain, so choosing a new one gives the old one what the new one had: an A or nothing.
 
