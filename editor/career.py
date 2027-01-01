@@ -148,6 +148,19 @@ class Career:
         for phase, records in ready.items():
             self._put(self.tables[goalie, phase], pid, records)
 
+    def copy(self, source, targets, goalie):
+        """Replaces the careers of other players with this one's."""
+        for phase in PHASES:
+            table, mine = self.tables[goalie, phase], self._mine(goalie, phase, source)
+            for pid in targets:
+                records = []
+                for record in mine:
+                    copied = self.db.new_record(table)
+                    copied.raw[:] = record.raw
+                    copied.set(PLAYER, str(pid + 1))
+                    records.append(copied)
+                self._put(table, pid, records)
+
     def _put(self, table, pid, records):
         """The game's own file is in player order, so keep a player's rows where they belong."""
         ids = [r.get_int(PLAYER) for r in table.records]

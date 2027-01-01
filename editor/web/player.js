@@ -30,15 +30,20 @@ function sendEdit(page, changes) {
 /** Puts a player's new values on the page and in the lists. */
 function took(page, answer) {
   page.data = answer;
-  const player = db.player.get(page.id);
+  renewed(answer);
+  views.players?.list.draw();
+  setUnsaved(answer.unsaved);
+}
+
+/** Puts a player's new values in the lists. */
+function renewed(answer) {
+  const player = db.player.get(answer.player.id);
   Object.assign(player, answer.player);
   player.key = fold(`${player.first} ${player.last}`);
   for (const row of db.playerRows) {
     if (row.item === player) row.jersey = answer.jerseys[row.team?.id] ?? player.jersey;
   }
-  for (const m of db.memberships) if (m.player === page.id) m.jersey = answer.jerseys[m.team];
-  views.players?.list.draw();
-  setUnsaved(answer.unsaved);
+  for (const m of db.memberships) if (m.player === player.id) m.jersey = answer.jerseys[m.team];
 }
 
 /** A page of one player's values. `build` runs once they've arrived. */
@@ -312,7 +317,8 @@ function personalData(p, row) {
 
     const bring = async () => { await queue; importPlayer(p); };
     return [
-      el("div", { class: "row-buttons top" }, el("button", { type: "button", onclick: bring }, "Import player from FHM…")),
+      el("div", { class: "row-buttons top" }, el("button", { type: "button", onclick: bring }, "Import player from FHM…"),
+        copyButtons(page, wholePlayer(page), "whole player")),
       fieldsOf(page, [
         "first", ["Height", height],
         "last", ["Weight", el("span", { class: "unit" }, control(page, "weight"), "lbs")],
@@ -326,7 +332,8 @@ function personalData(p, row) {
         ["Head", head], ["Eye Color", el("span", { class: "eyes" }, control(page, "eyes"), eye)],
         "skin", ["Player Card", el("span", { class: "unit" }, control(page, "card"), control(page, "hasCard", { label: "Has a card" }))],
         ["Name Audio", schema.audio.length ? audio : control(page, "audio")],
-      ]), card),
+      ]), card, el("div", { class: "row-buttons", style: { marginTop: "12px" } }, copyButtons(page, [["head", "Head"], ["eyes", "Eye Color"], ["skin", "Skin Color"],
+        ["card", "Player Card"], ["audio", "Name Audio"]].filter(([key]) => valueOf(page, key) !== undefined), "appearance"))),
     ];
   });
 }
@@ -431,10 +438,8 @@ function attributes(p) {
     const overall = fixed("");
     overall.title = "Estimated from the ratings. The game works out its own.";
     live(page, () => { overall.textContent = page.data.player.overall ?? ""; });
-    const skills = [["ratings", "Ratings"], ["potential", "Potential"], ["style", about(page, "style").label],
-      ["habits", page.data.goalie ? "Fights and habits" : "Fights and biases"], ["traits", "Traits"]];
     return [
-      el("div", { class: "row-buttons top" }, copyButtons(page, skills, "ratings")),
+      el("div", { class: "row-buttons top" }, copyButtons(page, skills(page), "ratings")),
       fieldsOf(page, [["Overall (est.)", overall], "style", "potential", "accuracy", "fights", "consistency", "puckPlaying",
         ...(about(page, "paddleDown") ? [["", control(page, "paddleDown")]] : [])]),
       el("div", { class: "groups" }, kind.ratings.map((group) => box(group.name, group.keys.map(line)))),
@@ -483,12 +488,29 @@ function traits(page) {
 
 // ── Copying between players ────────────────────────────────────────────────
 
-/** With a `what`, the buttons name it, and there is none for the team, as teammates don't share ratings. */
+/** What can be copied from the Attributes tab. */
+function skills(page) {
+  return [["ratings", "Ratings"], ["potential", "Potential"], ["style", about(page, "style").label],
+    ["habits", page.data.goalie ? "Fights and habits" : "Fights and biases"], ["traits", "Traits"]];
+}
+
+/** Everything about a player but the teams they're on. */
+function wholePlayer(page) {
+  const has = (keys) => Object.keys(keys).some((key) => valueOf(page, key) !== undefined);
+  return [
+    ["bio", page.data.goalie ? "Name and bio" : "Name, bio and position"], ["appearance", "Appearance"], ["jersey", "Jersey Number"],
+    ...(valueOf(page, "traits") ? skills(page) : []),
+    ...(has(EQUIPMENT[page.data.goalie ? "goalie" : "skater"]) ? [["equipment", "Equipment"]] : []),
+    ["draft history", "Draft and rookie status"], ["contract", "Contract"], ["career", "Career stats"],
+  ];
+}
+
+/** With a `what`, the buttons name it, and there is none for the team, as teammates don't share those. */
 function copyButtons(page, items, what = "") {
   const copy = what ? `Copy ${what}` : "Copy";
   return [
-    el("button", { type: "button", onclick: () => copyWith(page, items, "from") }, `${copy} from…`),
-    el("button", { type: "button", onclick: () => copyWith(page, items, "to") }, `${copy} to…`),
+    el("button", { type: "button", onclick: () => copyWith(page, items, "from", what) }, `${copy} from…`),
+    el("button", { type: "button", onclick: () => copyWith(page, items, "to", what) }, `${copy} to…`),
     !what && el("button", { type: "button", onclick: () => copyToTeam(page, items) }, "Copy to rest of team…"),
   ];
 }
@@ -502,8 +524,17 @@ function whatToCopy(items) {
     () => boxes.filter(([, input]) => input.checked).map(([key]) => key)];
 }
 
-async function copyWith(page, items, direction) {
+async function copyWith(page, items, direction, kind) {
   const me = db.player.get(page.id);
+  const whole = kind === "whole player";
+  if (whole) {
+    try {
+      // Career stats are in a file of their own, which may not be chosen yet.
+      if (!(await api(`/api/career/${page.id}`)).file) items = items.filter(([key]) => key !== "career");
+    } catch (error) {
+      return showProblem(error);
+    }
+  }
   const [what, keys] = whatToCopy(items);
   const list = new List([
     { label: "Match", width: "130px", value: (r) => r.rank, text: (r) => r.why },
@@ -527,11 +558,18 @@ async function copyWith(page, items, direction) {
   const filter = () => {
     const words = fold(search.value).split(/\s+/).filter(Boolean);
     list.setRows(rows.filter((r) => words.every((w) => r.text.includes(w))));
-    if (!list.rows.some((r) => r.key === list.selected)) { list.selected = list.rows[0]?.key ?? null; list.reveal(); }
+    if (!list.rows.some((r) => r.key === list.selected)) {
+      // Nobody is chosen for them when it would replace a whole other player.
+      const first = list.rows[0];
+      list.selected = first && (!whole || words.length || first.rank === 0) ? first.key : null;
+      list.reveal();
+    }
   };
   filter();
   const found = await dialog(direction === "from" ? `Copy to ${nameOf(me)} from` : `Copy from ${nameOf(me)} to`,
-    [search, el("div", { class: "pick" }, list.node), what],
+    [whole && el("p", {}, direction === "from" ? `This replaces what you tick for ${nameOf(me)}. They stay on their own teams.`
+      : "This replaces what you tick for the player you choose. They stay on their own teams."),
+    search, el("div", { class: "pick" }, list.node), what].filter(Boolean),
     [{ label: "Copy", main: true, give: () => list.selected && keys().length ? { other: Number(list.selected), keys: keys() } : undefined }], { wide: true });
   if (!found) return;
   await copyNow(page, direction === "from" ? found.other : me.id, [direction === "from" ? me.id : found.other], found.keys);
@@ -558,8 +596,9 @@ function copyNow(page, from, to, keys) {
       const answer = await api("/api/copy", { from, to, keys });
       showProblem(null);
       setUnsaved(answer.unsaved);
-      note(`Copied to ${answer.copied === 1 ? nameOf(db.player.get(to[0])) : `${answer.copied} players`}.`);
-      for (const player of answer.players) Object.assign(db.player.get(player.id), player); // their overalls
+      const names = nameOf(db.player.get(to[0])); // before a name that was copied
+      answer.players.forEach(renewed);
+      note([`Copied to ${answer.copied === 1 ? names : `${answer.copied} players`}.`, ...answer.kept].join(" "));
       views.players?.list.draw();
       if (to.includes(page.id)) page.data = { ...page.data, ...(await api(`/api/player/${page.id}`)) };
     } catch (error) {
