@@ -484,6 +484,7 @@ async function loadRoster() {
   remembered = {};
   deal = null;
   showFile();
+  $("settings").hidden = true;
   $("start").hidden = Boolean(db);
   $("editor").hidden = !db;
   if (db) return showSection("players");
@@ -676,6 +677,9 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "o") {
     e.preventDefault();
     openRoster();
+  } else if (e.key === "f" && settingsOpen()) {
+    e.preventDefault();
+    $("settings").querySelector("input[type=search]").select();
   } else if (e.key === "f" && db) {
     e.preventDefault();
     (PAGES[current] ? $(current) : $("filters")).querySelector("input[type=search]")?.select();
