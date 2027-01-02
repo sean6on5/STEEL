@@ -372,10 +372,14 @@ footer { flex: none; min-height: 28px; padding: 4px 8px; color: var(--quiet); }
 }
 .art-group + .art-group { margin-top: 16px; }
 .art-group > .art-tiles { margin-top: 8px; }
+.heads.crowd-choices { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+.art-pieces > .hint { margin: 8px 0; color: var(--quiet); }
+.art-pieces > .hint.warn { width: fit-content; padding: 4px 8px; color: var(--text); background: #fff4ce; }
+.art-pieces > .art-tiles { margin-top: 8px; }
 .heads.art-choices .art-picture { display: grid; width: 100%; }
 .heads.art-choices img { width: auto; height: auto; }
 .art-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
-.art-tile { display: grid; gap: 4px; align-content: start; padding: 8px; border: 1px solid var(--edge); }
+.art-tile { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 4px; align-content: start; padding: 8px; border: 1px solid var(--edge); }
 .art-picture { display: grid; place-items: center; height: 128px; background: repeating-conic-gradient(#777 0 25%, #999 0 50%) 0 0 / 16px 16px; }
 .art-picture img { display: block; max-width: 100%; max-height: 128px; }
 

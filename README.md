@@ -116,6 +116,11 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Edit by dragging… on the name map shows the jersey laid flat, with a box for the name, each number (the front one too), the captain's letter and the Stanley Cup Final patch. Drag a box to move it, or its edges to resize it. Tick or untick each one to turn it on or off, for jerseys without a name or arm numbers. Save to mod folder writes the map with the right codes and clean edges. The lettering comes from the jersey's own font, and is an estimate of the size the game gives it. The codes are in `editor/namemaps.py`.
 - PS3 only.
 
+**Crowd textures**, on the Team Data tab, has what the fans wear and hold at the team's home games. They're in `rendering/crowd` and go by the team's art ID.
+- `team_[art ID]_0_cm` is clothes, and `team_[art ID]_1_cm` is the same clothes with everyone in a team jersey, which the game uses for some special games. `prop_team_0_[art ID]_cm` is caps, towels and foam fingers, and `prop_team_1_[art ID]_cm` is the hats and scarves of the outdoor arenas (700 to 703).
+- Import DDS… and Export work like those of the uniforms. Copy from another team… copies any of the four from another team to this one's number.
+- The game only looks for a team's own crowd for art IDs 0 to 29. Every other home team gets the generic one, number 998. This is in the game's program (`EBOOT`), so files with other numbers do nothing in the original game. For those teams the editor says so, and shows the generic textures too.
+
 **Jerseys.** The Jerseys tab has a team's jerseys in the game's order, with the game's own pictures. A jersey is `jersey_[cut]_[art ID]_[variant]` in the game files.
 - Add jersey lists every jersey in your game files and roster, starting with the team's own art ID and the ones no team uses. Any other can be added by its numbers.
 - If your roster keeps unused jerseys on a custom team, a jersey you add moves from there, and one you remove goes back. Otherwise a removed jersey is deleted from the list. Its art is never touched.

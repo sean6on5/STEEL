@@ -121,6 +121,30 @@ class TeamArtTest(unittest.TestCase):
             self.assertEqual(teamart.kind(self.game(), "uniformsocks", [1, 4, 0]), "DXT1")
         self.assertEqual(teamart.kind(self.game(), "logomain", [4]), "BGRA")
 
+    def test_crowd_textures(self):
+        def crowd(name, block):
+            self.put_file(self.original, f"rendering/crowd/{name}_cm.rpsgl", rpsgl.single(f"{name}_cm", packed("DXT1", 16, 8, block)))
+        for name, block in (("team_4_0", 1), ("team_4_1", 2), ("prop_team_0_4", 3), ("prop_team_1_4", 4), ("team_998_0", 5), ("prop_team_1_998", 6)):
+            crowd(name, block)
+        game = self.game()
+        self.assertEqual([slot["from"] for slot in teamart.about(game, "crowd", [4])], ["original"] * 4)
+        self.assertEqual(teamart.crowds(game), {4: list(teamart.SLOTS["crowd"]), 998: ["crowdclothes", "crowdoutdoor"]})
+        # Each goes under the other number, outside and inside, and the number for its sort stays.
+        for key, name, block in (("crowdclothes", "team_12_0", 1), ("crowdjerseys", "team_12_1", 2), ("crowdprops", "prop_team_0_12", 3), ("crowdoutdoor", "prop_team_1_12", 4)):
+            path, replaced = teamart.copy(self.game(), key, [4], [12])
+            self.assertEqual((Path(path).relative_to(self.mod).as_posix(), replaced), (f"rendering/crowd/{name}_cm.rpsgl", False))
+            data = Path(path).read_bytes()
+            (texture,) = rpsgl.textures(data)
+            self.assertEqual((texture.name, rpsgl.picture(data, texture.index).pixels), (f"{name}_cm", packed("DXT1", 16, 8, block).pixels))
+        # One for a number without files, in another format and size.
+        path, replaced, made_from = teamart.put(self.game(), "crowdoutdoor", [20], masks.to_dds(packed("DXT5", 32, 16, 0xFF)))
+        self.assertEqual((Path(path).name, replaced, made_from), ("prop_team_1_20_cm.rpsgl", False, None))
+        (texture,) = rpsgl.textures(Path(path).read_bytes())
+        self.assertEqual((texture.name, texture.kind, texture.width), ("prop_team_1_20_cm", "DXT1", 32))
+        self.assertEqual(teamart.export(self.game(), "crowdprops", [12])[1], "prop_team_0_12_cm.dds")
+        with self.assertRaisesRegex(ImageError, "shape"):
+            teamart.put(self.game(), "crowdprops", [4], masks.to_dds(packed("DXT1", 16, 16)))
+
     def test_wrong_pictures_change_nothing(self):
         for key, numbers, new, reason in (
                 ("uniformsocks", [1, 4, 0], packed("DXT1", 16, 16), "shape"),

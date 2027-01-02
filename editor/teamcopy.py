@@ -27,8 +27,7 @@ ART_PARTS = {
                                                   File(f"{ART}/playermenubackgrounds/{{}}_0", BIG)]),
     "center": ("Center ice logo", [File("rendering/icesurface/centerlogo_{}_cm", TEXTURE)]),
     "banner": ("Championship banner", [File("rendering/banner/banner_{}_cm", TEXTURE), File("rendering/banner/year_{}_cm", TEXTURE)]),
-    "crowd": ("Clothes and signs of the crowd", [File(f"rendering/crowd/{name}_cm", TEXTURE) for name in (
-        "team_{}_0", "team_{}_1", "prop_team_0_{}", "prop_team_1_{}")]),
+    "crowd": ("Clothes and props of the crowd", [File(slot.path.replace("{0}", "{}"), TEXTURE) for slot in teamart.SLOTS[teamart.CROWD].values()]),
 }
 ARENA_PARTS = {
     "building": ("Building, with its boards, ads, seats and lights", [
@@ -186,6 +185,8 @@ class Copier:
             about = ("Your game files don't have these." if not found else "Both use the same files now. Copying gives this team its own."
                      if same else "")
             ready = bool(found) and number["to"] is not None
+            if key == "crowd" and ready and number["to"] >= teamart.OWN_CROWDS:
+                about = f"The game only uses these for art IDs 0 to {teamart.OWN_CROWDS - 1}, and this team has {number['to']}. {about}".strip()
             if key in WITH_BUILDING and number:
                 about, ready = self._named(key, files, found, number, about), ready and len(found) == len(files)
             items.append({"key": key, "title": title, "about": about, "ready": ready,

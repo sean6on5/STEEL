@@ -685,6 +685,13 @@ class Editor:
         finally:
             self.read_game()
 
+    def crowds(self):
+        """Which crowd textures there are, and the art ID of each team, to choose whose to copy."""
+        with self.lock:
+            self.read_game()  # files may have been added since
+            teams = self.open_roster()._records(fields.TEAMS)
+            return {"teams": {r.get_int("vfEq"): r.get_int("lOnr") for r in teams}, "have": teamart.crowds(self.game)}
+
     def art_picture(self, key, numbers, widest=256):
         game = self.game
         stamp = teamart.stamp(game, key, numbers)
@@ -1240,6 +1247,8 @@ def make_server(editor, port=0):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
                 case ["name-map", numbers] if re.fullmatch(NUMBERS, numbers):
                     return editor.name_map([int(n) for n in numbers.split("_")])
+                case ["crowds"]:
+                    return editor.crowds()
                 case ["previews", team]:
                     return editor.previews(int(team))
                 case ["jerseys"]:

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from editor import images, menuart, rings
+from editor import images, menuart, rings, rpsgl
 from editor.gamefiles import CARDS
 from editor.server import Editor, make_server
 from editor.settings import Settings
@@ -19,7 +19,7 @@ from tests.test_masks import PATH, dds
 from tests.test_music import ORIGINAL, bank, song
 from tests.test_namemaps import drawn
 from tests.test_namemaps import file as name_map
-from tests.test_teamart import menu
+from tests.test_teamart import menu, packed
 
 
 class ServerTest(unittest.TestCase):
@@ -485,6 +485,17 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/art/import/logowide/7", {})[0], 422)  # nothing to start from
         self.assertEqual(self.post("/api/art/import/logomain/7_1_0", {})[0], 404)
         self.assertEqual(self.json("GET", "/api/art/nothing/7")[0], 404)
+
+    def test_copies_a_crowd_texture(self):
+        self.post("/api/open", {"path": self.roster})
+        mod = self.folder / "mod"
+        (mod / "rendering/crowd").mkdir(parents=True)
+        (mod / "rendering/crowd/team_7_1_cm.rpsgl").write_bytes(rpsgl.single("team_7_1_cm", packed("DXT1", 16, 8)))
+        self.post("/api/folder/mod", {"path": str(mod)})
+        self.assertEqual(self.json("GET", "/api/crowds")[1]["have"], {"7": ["crowdjerseys"]})
+        self.assertEqual(self.request("GET", "/picture/crowdjerseys/7")[0], 200)
+        self.assertEqual(self.post("/api/art/copy/crowdjerseys/3", {"from": "7"}), (200, {"done": True, "file": "team_3_1_cm.rpsgl", "replaced": False}))
+        self.assertEqual(self.post("/api/art/copy/crowdprops/3", {"from": "7"})[0], 422)
 
     def test_makes_all_logos_from_one(self):
         mod, art = self.folder / "mod", "fe/ion/artassets"
