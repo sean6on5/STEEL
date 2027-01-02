@@ -8,16 +8,20 @@ import os
 import re
 import struct
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 
 from .dbfile import _stamp
-from . import archives, images, masks
+from . import archives, images, masks, menuart
+from .images import ImageError
 from .loc import Loc
 
 KINDS = {"mod": "your mod", "original": "the original game"}
 TEXTURES = (".rpsgl", ".rx2")  # PS3 and Xbox 360
 ART = "fe/ion/artassets"
 CARDS = f"{ART}/playerheads"
+# Cards from here up are the silhouettes of players without one of their own.
+SILHOUETTES = 60000
 LANGUAGE = "fe/loc/nhl_eng_us.db"
 # Mask styles that wear the paint of another style.
 SAME_PAINT = {8: 0}
@@ -231,12 +235,12 @@ class GameFiles:
         return bool(self.places)
 
     @staticmethod
-    def _card_files(place):
+    def _card_files(place, cards=CARDS):
         """{card number: (folder, file)}"""
         found = {}
-        for bucket in sorted(place.list(CARDS)) if isinstance(place, _Loose) else sorted(
-                folder.rpartition("/")[2] for folder in place.folders if folder.startswith(CARDS + "/")):
-            folder = f"{CARDS}/{bucket}"
+        for bucket in sorted(place.list(cards)) if isinstance(place, _Loose) else sorted(
+                folder.rpartition("/")[2] for folder in place.folders if folder.startswith(cards + "/")):
+            folder = f"{cards}/{bucket}"
             for name in place.list(folder):
                 if m := re.fullmatch(r"p(\d+)\.big", name):
                     found.setdefault(int(m.group(1)), (folder, name))
@@ -326,6 +330,44 @@ class GameFiles:
             raise FolderError("Goalies with this style wear no mask, so it has no paint.")
         path = MASK.format(style, paint)
         return self.write_texture(path, lambda old: masks.from_dds(dds, path.rpartition("/")[2]))
+
+    def free_card(self, taken):
+        """The first card number that has no file and isn't in `taken`."""
+        used = set(taken).union(*(cards for _, cards in self._cards))
+        return next(number for number in range(1, SILHOUETTES) if number not in used)
+
+    def write_card(self, number, pictures):
+        """Puts a player card into the mod. `pictures` has a Texture for each folder of cards. Every file is made before
+        the first is written. Returns [(path, whether it replaced one)]."""
+        if not self.roots.get("mod"):
+            raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
+        made = {}
+        for name, picture in pictures.items():
+            cards = f"{ART}/{name}"
+            found = [(kind, self._card_files(place, cards), place) for kind, place in self.places]
+            folder = next((files[number][0] for _, files, _ in found if number in files),
+                          f"{cards}/{'p0_4000' if number <= 4000 else 'p4001_8000' if number <= 8000 else 'p8001_12000'}")
+            made[f"{folder}/p{number}"] = menuart.replace_as_is(self._card_base(number, found), picture)
+        return [self.write_texture(path, lambda old, data=data: data) for path, data in made.items()]
+
+    def _card_base(self, number, found):
+        """The file a card is made from: its own, or else another one, as they only differ in the picture and in the
+        numbers of what's inside."""
+        for wanted in ((number,), (1,), None):
+            for kind, files, place in found:
+                for one in wanted or islice(files, 5):
+                    data = self.bytes_of((place, *files[one])) if one in files else None
+                    try:
+                        if data and menuart.picture(data):
+                            return data
+                    except menuart.XboxFile:
+                        # The original can be the Xbox 360 game, but a mod for that can't use these cards.
+                        if kind == "mod":
+                            raise
+                    except ImageError:
+                        pass  # a damaged one
+        raise FolderError("Your game files have no PS3 player cards to start from. Choose the folder with the original "
+                          "game's files under Game files.")
 
     def write_texture(self, path, change):
         """Puts a changed file into the mod. `path` has no ending. `change` gets the mod's file, or else the original

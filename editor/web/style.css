@@ -110,9 +110,12 @@ dialog input:is([type="search"], [type="number"]) {
 .gear figure { margin: 0; }
 .gear img { display: block; max-width: 100%; height: 112px; }
 .gear figcaption { color: var(--quiet); }
-.card { margin-top: 8px; }
+.card { width: fit-content; margin-top: 8px; padding: 8px; border: 1px dashed var(--edge); }
+.card.over { background: var(--select); border-color: var(--select-edge); }
 .card img { display: block; height: 160px; }
 .card p { margin: 0; }
+.card div + p { margin-top: 4px; }
+.card-styles { display: flex; gap: 16px; margin-top: 4px; }
 .head { display: flex; align-items: center; gap: 8px; height: auto; padding: 4px 8px; border-radius: 0; text-align: left; }
 .head > img, .head .blank, .head .face { width: 70px; height: 54px; flex: none; }
 .face { display: block; position: relative; overflow: hidden; aspect-ratio: 140 / 108; }

@@ -458,6 +458,10 @@ class Roster:
             self._refresh(pid)
         return self.player(pid)
 
+    def card_of(self, pid):
+        """The number of a player's card, or 0."""
+        return self._bios[pid].get_int("lOnr") if "card" in self._schema[self.is_goalie(pid)] else 0
+
     def field_limits(self, goalie):
         """What each value of a skater or goalie may be, as the page gets it."""
         return {key: field.describe(bits) for key, (field, bits) in self._schema[goalie].items()}

@@ -13,7 +13,7 @@ BITS = {"sNZW": 8, "ypBQ": 5, "sVRt": 7, "kKhd": 13, "YKzW": 8, "GKKz": 8, **{co
 AI = {code for _, items in f.SKATER_RATINGS + f.GOALIE_RATINGS for code, _ in items} | {"wBIz", "eWUF", "QgFs"}
 LAYOUT = {
     f.BIOS: ["wBIz", "dXSB", "HdeP", "QbMR", "vjla", "GRkp", "sVRt", "ypBQ", "sNZW", "qFnd", "JKLp",
-             "Kswi", "MFzJ", "Lelh", "pPaD", "YKzW", "kKhd", "ZbNy", "AEHM", "dCnv", "dbBW", "GowQ", "IhDG"],
+             "Kswi", "MFzJ", "Lelh", "pPaD", "YKzW", "kKhd", "ZbNy", "AEHM", "dCnv", "dbBW", "GowQ", "IhDG", "lOnr", "SvcL"],
     f.PLAYER_INDEX: ["vfEq", "ykFq"],
     f.SKATER_AI: sorted(AI) + player_form.TRAIT_SLOTS,
     f.GOALIE_AI: sorted(AI),
@@ -84,10 +84,10 @@ def write_roster(path, skip=()):
     rows = {
         f.BIOS: [
             {"wBIz": 100, "dXSB": 1, "HdeP": "Wayne", "QbMR": "Gretzky", "vjla": 0, "sVRt": 99, "ypBQ": 18,
-             "sNZW": 65, "qFnd": 61, "JKLp": 0, "Kswi": 25, "MFzJ": "Brantford", "Lelh": 0},
+             "sNZW": 65, "qFnd": 61, "JKLp": 0, "Kswi": 25, "MFzJ": "Brantford", "Lelh": 0, "lOnr": 7},
             {"wBIz": 200, "dXSB": 0, "HdeP": "Žigmund", "QbMR": "Pálffy", "vjla": 2, "GRkp": 0, "ypBQ": 16,
              "sNZW": 0, "Lelh": 95},
-            {"wBIz": 300, "dXSB": 2, "HdeP": "Dominik", "QbMR": "Hasek", "vjla": 4, "Lelh": 82},
+            {"wBIz": 300, "dXSB": 2, "HdeP": "Dominik", "QbMR": "Hasek", "vjla": 4, "Lelh": 82, "lOnr": 7, "SvcL": 1},
             {"wBIz": 400, "dXSB": 0, "HdeP": "Lost", "QbMR": "Player", "vjla": 3, "Lelh": 127},
             {"wBIz": 500},  # unused created-player slot
         ],

@@ -55,12 +55,20 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - The app's name is set in `editor/__init__.py`.
 - To run the tests: `python -m unittest`
 
-**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that textures you import and texts you change go into your mod.
+**Game files.** On the start screen, or with the Game files button once a roster is open, you can point the editor at two exported PS3 or Xbox 360 games: your mod, and the original game. It only reads them, except that textures you import, cards you make and texts you change go into your mod.
 - Player cards, sticks, skates, gloves, helmets, goalie gear and masks are shown from your mod's own files, and from the original where your mod has none. Files can be loose or still in `.big` archives.
 - Equipment your mod adds shows up in the lists by its number.
 - Goalie pads, blockers, trappers and sticks get their names from `fe/loc/nhl_eng_us.db`, too. Names for the rest are in `csv/goaliepad.csv`, for pads, blockers and trappers, and `csv/goaliestick.csv`. A name there goes before the game's. Gear without one keeps its number, and goalie gear without textures is left out unless a goalie wears it.
 - Leagues get the names your mod gives them in `fe/loc/nhl_eng_us.db`.
 - New files are noticed when you open a roster or reload the window.
+
+**Player cards (PS3).** Drop a photo onto the card on a player's Personal Data tab to make a new one.
+- Choose the kind of photo under the card first. The editor remembers it.
+- Portrait is for a photo of the player. Its background is removed, unless it's see-through already, and the face gets the size and place it has in the game's own photos. Everything happens on your computer. What does it is in `editor/web/vision`, and the sizes are in `editor/cards.py`.
+- Vintage card is for a photo of a hockey card. It's processed the way `run.py` in the HeadshotTool folder does it. The large picture in `playerheads` fills its frame, with what doesn't fit cut off evenly and the gradient on top. The small one in `playerheadssmall` shows the whole photo, with white beside it. The sizes are in `editor/cards.py`, and the gradient is `editor/cards/gradient.png`.
+- Both `.big` files are written to your mod folder right away. The first time a file is replaced, the old one is kept beside it as a `.bak`. If your mod doesn't have that card yet, it's made from the original game's file, or from another card if there is none.
+- A player whose Has a card box is off gets it turned on, and one without a card number gets the first unused one. Those are part of the roster, so save to keep them.
+- JPG, PNG, WebP and anything else your browser can show will do.
 
 **Goalie gear in 3D.** The Equipment tab of a goalie shows the pads, blocker, trapper and stick in the goalie's own colors, and the mask in its paint. Drag to turn them.
 - It needs the game folders for the textures, and the models in `equipment models/goalie`: `goaliepad_0.rx2`, `goaliestick_0_2.rx2`, and `blocker_0_0.rx2`, `blocker_1_0.rx2`, `trapper_0_0.rx2` and `trapper_1_0.rx2` for the left (0) and right (1) hand.
