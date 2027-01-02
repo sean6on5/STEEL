@@ -16,7 +16,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, preview, rings, teamart
+from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, pasted, preview, rings, teamart
 from . import convert as formulas
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
@@ -901,6 +901,18 @@ class Editor:
             answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
         return answer
 
+    def pasted_stats(self, pid, table, leagues=None, names=None):
+        """The seasons in a table copied from a web page, trimmed to what this file can hold. Stores nothing."""
+        roster = self.open_roster()
+        goalie = roster.is_goalie(pid)
+        if not self.career:
+            raise EditError("Choose the nhlng.db to keep career stats in first.")
+        answer = {**pasted.career(table, goalie, roster.teams, leagues, names), "notes": []}
+        for phase in PHASES:
+            answer[phase], notes = self.career.fit(answer[phase], goalie, phase)
+            answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
+        return answer
+
     def fhm_people(self, pid, query):
         """Skaters and goalies, whether or not they have a career. Without a search, those like `pid`."""
         roster = self.open_roster()
@@ -1361,6 +1373,8 @@ def make_server(editor, port=0):
                     return editor.change_songs(what, [int(slot) for slot in body["slots"]])
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
+                case ["pasted-stats", number]:
+                    return editor.pasted_stats(int(number), body["table"], body.get("leagues"), body.get("teams"))
             with editor.lock:
                 match parts:
                     case ["player", number]:

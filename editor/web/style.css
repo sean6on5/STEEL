@@ -230,6 +230,15 @@ button.main:hover { background: #094a8c; }
 .what { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; }
 .import { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .import .pick { height: 176px; }
+.import.paste { overflow: auto; }
+.paste textarea { flex: none; width: 100%; padding: 8px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); resize: none; }
+.paste .seasons { flex: none; }
+.paste a { color: inherit; }
+.paste-choices { display: flex; flex-wrap: wrap; gap: 8px 32px; }
+.paste-choices > div { display: flex; flex-direction: column; gap: 4px; }
+.paste-choices label { display: flex; align-items: center; gap: 8px; }
+.paste-choices input { width: 110px; }
+.paste-choices select { width: 110px; }
 .import-options .check, .import-options .row-buttons { white-space: normal; min-width: 0; }
 .import-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .import-options label:not(.check) { max-width: 100%; display: flex; align-items: center; gap: 8px; }
