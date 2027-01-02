@@ -148,13 +148,19 @@ def picture(data, index, widest=None):
     return levels[0]
 
 
+def _check_sides(new):
+    if any(side < 4 or side > LARGEST or side & side - 1 for side in (new.width, new.height)):
+        raise ImageError(f"That DDS is {new.width} × {new.height}. {SHAPE}")
+
+
 def _levels(new, enough=None):
-    """The bytes of a picture and of each smaller copy. `enough` is how many sizes will do, if not all. Raises
+    """The bytes of a picture and of each smaller copy. `enough` is how many sizes will do, if it replaces one of the
+    same size. The game has a few whose sides aren't powers of two, so those are fine then. Raises
     ImageError, with a message for the person, if the game can't use it."""
     if new.kind not in BLOCKS:
         raise ImageError(f"That DDS is uncompressed. {SHAPE}")
-    if any(side < 4 or side > LARGEST or side & side - 1 for side in (new.width, new.height)):
-        raise ImageError(f"That DDS is {new.width} × {new.height}. {SHAPE}")
+    if not enough:
+        _check_sides(new)
     levels, wanted = [level.pixels for level in (new, *new.copies)], max(new.width, new.height).bit_length()
     # The copies below 4 by 4 are one block each. Some programs leave them out.
     if enough:
@@ -169,10 +175,10 @@ def _describe(out, at, new, copies):
     struct.pack_into(">HHB", out, at + 0x30, new.width, new.height, copies)
 
 
-def _plain_levels(new):
+def _plain_levels(new, enough=None):
     """The same for a texture that has to stay uncompressed. Any .dds will do, as nothing gets lost."""
-    if any(side < 4 or side > LARGEST or side & side - 1 for side in (new.width, new.height)):
-        raise ImageError(f"That DDS is {new.width} × {new.height}. {SHAPE}")
+    if not enough:
+        _check_sides(new)
     new = images.plain(new)
     if len(new.copies) + 1 < max(new.width, new.height).bit_length():
         new = images.shrunk(new)
@@ -186,7 +192,7 @@ def replace(data, index, new):
     if kind is None:
         raise ImageError("unknown format")
     enough = copies if (width, height) == (new.width, new.height) else None
-    levels = _plain_levels(new)[:enough] if kind == "BGRA" else _levels(new, enough)
+    levels = _plain_levels(new, enough)[:enough] if kind == "BGRA" else _levels(new, enough)
     fresh = b"".join(levels)
     old = parts[pixels]
     table, = struct.unpack_from(">I", data, 0x30)

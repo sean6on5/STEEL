@@ -13,6 +13,7 @@ from editor.gamefiles import CARDS
 from editor.server import Editor, make_server
 from editor.settings import Settings
 from tests.make_roster import write_career_file, write_roster
+from tests.test_arenas import FILE as BUILDING
 from tests.test_gamefiles import card, language
 from tests.test_logos import square
 from tests.test_masks import PATH, dds
@@ -86,6 +87,34 @@ class ServerTest(unittest.TestCase):
         with mock.patch("editor.music.Player.wav", lambda player, data: b"RIFF" + data):
             self.assertEqual(self.request("GET", "/api/song/1/original"), (200, b"RIFF" + ORIGINAL[1] + bytes(4)))
             self.assertEqual(self.request("GET", "/api/song/1", token=None)[0], 403)
+
+    def test_other_textures(self):
+        path = "rendering/referee/shirt_0_cm.rpsgl"
+        self.assertEqual(self.json("GET", "/api/texture-files")[1], {"folders": [], "has": []})
+        for part in ("mod", "original"):
+            (self.folder / part / "rendering/referee").mkdir(parents=True)
+            self.assertEqual(self.post(f"/api/folder/{part}", {"path": str(self.folder / part)})[0], 200)
+        (self.folder / "original" / path).write_bytes(BUILDING)
+        self.assertEqual(self.json("GET", "/api/texture-files")[1],
+                         {"folders": [["rendering/referee", [["shirt_0_cm.rpsgl", 2]]]], "has": ["mod", "original"]})
+        status, page = self.json("GET", f"/api/texture-file?path={path}&from=")
+        self.assertEqual((status, page["from"], len(page["textures"])), (200, "original", 2))
+        self.assertEqual(self.request("GET", f"/picture/file?path={path}&item=1&solid=1")[1][:4], b"\x89PNG")
+        for query in ("", "?path=../x/y.rpsgl&item=1", f"?path={path}&item=77"):
+            self.assertEqual(self.request("GET", f"/picture/file{query}")[0], 404)
+        self.assertEqual(self.json("GET", "/api/texture-file?path=../x/y.rpsgl")[0], 404)
+        self.assertEqual(self.json("GET", "/api/texture-file")[0], 400)
+        body = {"path": path, "item": "1", "from": ""}
+        self.assertEqual(self.post("/api/texture-file/import", body), (200, {"done": False}))
+        self.picked = str(self.folder / "new.dds")
+        Path(self.picked).write_bytes(dds(side=128, copies=8))
+        status, answer = self.post("/api/texture-file/import", body)
+        self.assertEqual((status, answer["file"], answer["replaced"]), (200, "shirt_0_cm.rpsgl", False))
+        self.assertEqual(self.json("GET", f"/api/texture-file?path={path}")[1]["textures"][0]["width"], 128)
+        self.assertEqual(self.json("GET", f"/api/texture-file?path={path}&from=original")[1]["textures"][0]["width"], 64)
+        self.picked = str(self.folder / "out.dds")
+        self.assertEqual(self.post("/api/texture-file/export", {**body, "from": "original"}), (200, {"done": True, "file": "out.dds"}))
+        self.assertEqual(images.read(Path(self.picked).read_bytes()).width, 64)
 
     def test_name_maps(self):
         for part in ("mod", "original"):

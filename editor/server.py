@@ -16,7 +16,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, pasted, preview, rings, teamart
+from . import APP_NAME, arena_data, arenas, cards, career_tool, containers, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, pasted, preview, rings, teamart
 from . import convert as formulas
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
@@ -32,6 +32,7 @@ from .teamcopy import ArenaCopier, Copier
 WEB = Path(__file__).parent / "web"
 STATIC = {
     "/arenas.js": ("arenas.js", "text/javascript; charset=utf-8"),
+    "/textures.js": ("textures.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/career_tool.js": ("career_tool.js", "text/javascript; charset=utf-8"),
     "/gear3d.js": ("gear3d.js", "text/javascript; charset=utf-8"),
@@ -776,6 +777,40 @@ class Editor:
         name, texture = arenas.export(self.game, kind, number, index)
         return self.export_dds(masks.to_dds(texture), name)
 
+    # ── Any other texture ──────────────────────────────────────────────────
+
+    def texture_files(self):
+        """Every file that can have textures in it, in the mod and the original game."""
+        with self.lock:
+            self.read_game()  # files may have been added since
+            game = self.game
+        return {"folders": containers.index(game), "has": [kind for kind in KINDS if game.roots.get(kind)]}
+
+    def texture_file(self, path, only=None):
+        with self.lock:
+            self.read_game()
+            return containers.page(self.game, path, only)
+
+    def file_picture(self, path, item, only=None, large=False, solid=False):
+        """(a function that draws it, stamp), or None."""
+        game = self.game
+        stamp = containers.stamp(game, path, only)
+        return ((lambda: containers.png(game, path, item, only, 1024 if large else 256, solid)),
+                f"{stamp}|{item}|{large}|{solid}") if stamp else None
+
+    def import_file(self, path, item):
+        """Asks for a .dds and puts it in the mod in place of any texture."""
+        written = self.import_dds(f"Choose the DDS for a texture in {path.rpartition('/')[2]}",
+                                  lambda data: containers.put(self.game, path, item, data))
+        if not written:
+            return {"done": False}
+        target, replaced, about = written
+        return {"done": True, "file": os.path.basename(target), "replaced": replaced, "note": about}
+
+    def export_file(self, path, item, only=None):
+        self.read_game()
+        return self.export_dds(*containers.export(self.game, path, item, only))
+
     # ── Power rings ────────────────────────────────────────────────────────
 
     def arena_ring(self, arena):
@@ -1160,6 +1195,13 @@ def make_server(editor, port=0):
             elif path.startswith("/ringfont/"):
                 found = rings.font(unquote(path.removeprefix("/ringfont/")))
                 self._send(200, *found) if found else self._error(404, "No such font.")
+            elif path == "/picture/file":
+                about = {key: values[0] for key, values in parse_qs(url.query).items()}
+                try:
+                    found = editor.file_picture(about["path"], about["item"], self._game(about.get("from")), "large" in about, "solid" in about)
+                except LookupError:
+                    found = None
+                self._drawn(found)
             elif path.startswith("/picture/"):
                 self._picture(path.split("/")[2:])
             elif path.startswith("/api/texture/"):
@@ -1197,6 +1239,15 @@ def make_server(editor, port=0):
                 found = editor.jersey_picture(*m.groups()[1:]) if m[1] == "jersey" else None
             else:
                 found = editor.picture(*m.groups()[:3]) if m else None
+            self._drawn(found)
+
+        @staticmethod
+        def _game(kind):
+            """One of the two games, or None for whichever has the file."""
+            return kind if kind in KINDS else None
+
+        def _drawn(self, found):
+            """Sends a picture, given as (a function that draws it, stamp) or None."""
             if not found:
                 return self._error(404, "No picture.")
             draw, stamp = found
@@ -1275,6 +1326,10 @@ def make_server(editor, port=0):
                     return {"slots": teamart.about(editor.game, what, [int(n) for n in numbers.split("_")])}
                 case ["name-map", numbers] if re.fullmatch(NUMBERS, numbers):
                     return editor.name_map([int(n) for n in numbers.split("_")])
+                case ["texture-files"]:
+                    return editor.texture_files()
+                case ["texture-file"]:
+                    return editor.texture_file(query["path"], self._game(query.get("from")))
                 case ["crowds"]:
                     return editor.crowds()
                 case ["previews", team]:
@@ -1350,6 +1405,10 @@ def make_server(editor, port=0):
                     if way == "export":
                         return editor.export_arena(kind, int(number), int(index))
                     return editor.import_arena(kind, int(number), None if index == "new" else int(index))
+                case ["texture-file", "import"]:
+                    return editor.import_file(body["path"], body["item"])
+                case ["texture-file", "export"]:
+                    return editor.export_file(body["path"], body["item"], self._game(body.get("from")))
                 case ["ring", ("import" | "export") as way, number, event] if re.fullmatch(r"[0-9]{1,4}", number) and re.fullmatch("[0-6]", event):
                     return (editor.import_ring if way == "import" else editor.export_ring)(int(number), int(event))
                 case ["ring", number] if re.fullmatch(r"[0-9]{1,4}", number):

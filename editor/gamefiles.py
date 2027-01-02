@@ -298,8 +298,8 @@ class GameFiles:
                 continue
             have = place.list(folder)
             for ending in endings:
-                if name + ending in have:
-                    return place, folder, name + ending
+                if (file := (name + ending).lower()) in have:
+                    return place, folder, file
         return None
 
     def _find(self, kind, number):
@@ -374,16 +374,16 @@ class GameFiles:
         raise FolderError("Your game files have no PS3 player cards to start from. Choose the folder with the original "
                           "game's files under Game files.")
 
-    def write_texture(self, path, change):
+    def write_texture(self, path, change, ending=None):
         """Puts a changed file into the mod. `path` has no ending. `change` gets the mod's file, or else the original
         game's, or None if neither has it, and returns the new one. The mod's own file is replaced and kept as a .bak
-        file the first time, and the original game's is left alone. Returns (path, whether it replaced one)."""
+        file the first time, and the original game's is left alone. Returns (path, whether it replaced one).
+        `ending` is for files that don't have the usual one of their folder."""
         root = self.roots.get("mod")
         if not root:
             raise FolderError(self.problems.get("mod") or "Choose the folder with your mod files first, under Game files.")
         folder, _, name = path.rpartition("/")
-        menu = path.startswith("fe/")
-        ending = ".big" if menu else ".rpsgl"
+        ending = ending or (".big" if path.startswith("fe/") else ".rpsgl")
         # Mods without files of this sort can still be told apart by the original game's.
         for kind in KINDS:
             endings = {ending for which, place in self.places if which == kind
