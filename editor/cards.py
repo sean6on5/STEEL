@@ -1,8 +1,14 @@
-"""Makes a player's card out of a photo, the way run.py in the HeadshotTool folder does.
+"""Makes a player's card out of a photo of a hockey card or a portrait.
+
+Hockey cards are done the way run.py in the HeadshotTool folder does.
 
 The large picture shows the photo filling its frame, with the edges cut off that don't fit and a gradient over it. The
 small one shows all of the photo, with white beside it. The gradient is that folder's, and is in editor/cards. Sizes,
 rounding and mixing are those of the Pillow library that run.py uses, so the pictures come out the same.
+
+Portraits arrive cut out, from editor/web/vision/worker.js. They get the size and place that the faces in the original
+game's own pictures have. Those were measured in 160 of its cards, and are much alike: half of them have eyes within 4
+pixels of these, and a distance from eyes to chin within 3.
 """
 
 import math
@@ -25,6 +31,15 @@ FRAMES = {
     LARGE: Frame(512, 512, (146, 2, 174, 248), True, True),
     SMALL: Frame(256, 128, (62, 0, 89, 128), False, False),
 }
+
+# A cut out portrait: its size, where the middle of the eyes is, and how far below that the chin is.
+CUTOUT, EYES, CHIN = (640, 576), (320, 246), 148.5
+# The same in the game's pictures. The large one fades out at the bottom, above `floor`.
+Face = namedtuple("Face", "eyes chin floor")
+FACES = {LARGE: Face((233.8, 125.9), 92.8, 252), SMALL: Face((102.1, 66.0), 47.2, None)}
+FADE = (0.9, 0.8, 0.65, 0.48, 0.33, 0.2, 0.08)
+HIGHEST = 3  # tall hair may come this close to the top of the large picture. If it doesn't fit, the player gets smaller
+SMALLEST = 0.85
 
 
 def photo(width, height, pixels):
@@ -71,6 +86,35 @@ def make(which, photo):
     whole = bytearray(b"".join(out))
     whole[0::4], whole[2::4] = whole[2::4], whole[0::4]
     return dxt.converted(Texture("BGRA", frame.width, frame.height, bytes(whole)), "DXT5")
+
+
+def portrait(which, cutout):
+    """One of a card's two pictures from a cut out portrait."""
+    width, height, pixels = cutout
+    if (width, height) != CUTOUT:
+        raise ImageError("That portrait can't be used.")
+    frame, face = FRAMES[which], FACES[which]
+    hair = next((y for y in range(height) if max(pixels[y * width * 4 + 3:(y + 1) * width * 4:4]) > 127), 0)
+    large = FACES[LARGE]
+    fits = (large.eyes[1] - HIGHEST) / max(1, EYES[1] - hair) * CHIN / large.chin
+    scale = face.chin / CHIN * min(1, max(SMALLEST, fits))
+    wide, high = round(width * scale), round(height * scale)
+    left, top = round(face.eyes[0] - EYES[0] * scale), round(face.eyes[1] - EYES[1] * scale)
+    x, y = max(0, left), max(0, top)
+    across, down = min(frame.width, left + wide) - x, min(frame.height, top + high) - y
+    planes = [list(map(list, plane)) for plane in _resized(cutout, wide, high, (x - left, y - top, across, down))]
+    # Where the photo ends, or the game's pictures do.
+    end = y + max((row + 1 for row, line in enumerate(planes[3]) if max(line) > 250), default=0)
+    if face.floor or end < frame.height:
+        end = min(end, face.floor or end)
+        for row in range(max(0, end - y - len(FADE)), down):
+            share = FADE[row - (end - y - len(FADE))] if row < end - y else 0
+            planes[3][row] = [int(a * share + 0.5) for a in planes[3][row]]
+    out = [bytearray(frame.width * 4) for _ in range(frame.height)]
+    for line, *lines in zip(out[y:], *planes):
+        for to, values in zip((2, 1, 0, 3), lines):
+            line[x * 4 + to:(x + across) * 4 + to:4] = bytes(values)
+    return dxt.converted(Texture("BGRA", frame.width, frame.height, b"".join(out)), "DXT5")
 
 
 def _divided(value):

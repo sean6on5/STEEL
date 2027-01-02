@@ -301,10 +301,10 @@ class Editor:
         path, replaced, note = written
         return {"done": True, "file": os.path.basename(path), "replaced": replaced, "note": note}
 
-    def make_card(self, pid, photo):
+    def make_card(self, pid, photo, portrait=False):
         """Makes a player's card from a photo and puts it in the mod. A player without a card gets one."""
         try:
-            made = {name: cards.make(name, photo) for name in cards.FRAMES}
+            made = {name: (cards.portrait if portrait else cards.make)(name, photo) for name in cards.FRAMES}
             with self.lock:
                 roster = self.open_roster()
                 values = roster.player(pid)["values"]
@@ -749,6 +749,10 @@ class Editor:
         return {"updated": len(picks), "notes": notes, "stored": career_tool.room(self.career)}
 
 
+VISION_KINDS = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".wasm": "application/wasm",
+                ".onnx": "application/octet-stream", ".task": "application/octet-stream"}
+
+
 def make_server(editor, port=0):
     """A server on 127.0.0.1. Port 0 picks a free one."""
     token = secrets.token_urlsafe(24)
@@ -801,6 +805,8 @@ def make_server(editor, port=0):
                 page = (WEB / "index.html").read_text(encoding="utf-8")
                 page = page.replace("{{TOKEN}}", token).replace("{{APP}}", html.escape(APP_NAME))
                 self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            elif path.startswith("/vision/"):
+                self._vision(path.removeprefix("/vision/"))
             elif path in STATIC:
                 name, content_type = STATIC[path]
                 self._send(200, (WEB / name).read_bytes(), content_type)
@@ -817,6 +823,21 @@ def make_server(editor, port=0):
                 self._answer(lambda: self._get(unquote(path).split("/")[2:], query))
             else:
                 self._error(404, "Not found.")
+
+        def _vision(self, name):
+            """What cuts players out of photos. It runs as a worker, which goes by the policy it comes with itself. This
+            one allows WebAssembly, and nothing from outside this computer."""
+            kind = VISION_KINDS.get(Path(name).suffix)
+            if not kind or name not in {file.name for file in (WEB / "vision").iterdir()}:
+                return self._error(404, "Not found.")
+            body = (WEB / "vision" / name).read_bytes()
+            self.send_response(200)
+            for header, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                                  ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
+                                  ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'")):
+                self.send_header(header, value)
+            self.end_headers()
+            self.wfile.write(body)
 
         def _picture(self, parts):
             if len(parts) == 2 and parts[0] == "made":
@@ -953,7 +974,7 @@ def make_server(editor, port=0):
                     return (editor.import_mask if way == "import" else editor.export_mask)(int(style), int(paint))
                 case ["card", number]:
                     photo = cards.photo(body["width"], body["height"], base64.b64decode(body["pixels"], validate=True))
-                    return editor.make_card(int(number), photo)
+                    return editor.make_card(int(number), photo, body.get("style") == "portrait")
                 case ["arena", ("import" | "export") as way, kind, number, index] if kind in arenas.FILES:
                     if way == "export":
                         return editor.export_arena(kind, int(number), int(index))

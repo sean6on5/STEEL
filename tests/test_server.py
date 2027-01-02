@@ -341,9 +341,18 @@ class ServerTest(unittest.TestCase):
         answer = self.post("/api/card/200", photo)[1]
         self.assertEqual((answer["card"], answer["values"]["card"]), ({"number": 1, "given": True, "replaced": False, "shared": []}, 1))
         self.assertEqual(self.json("GET", "/api/schema")[1]["pictures"]["card"], [1, 7])
+        portrait = {"width": 640, "height": 576, "pixels": base64.b64encode(bytes((0, 0, 255, 255)) * 368640).decode(), "style": "portrait"}
+        self.assertEqual(self.post("/api/card/100", portrait)[0], 200)
+        self.assertEqual(self.post("/api/card/100", {**photo, "style": "portrait"})[0], 422)
         for bad in ({**photo, "width": 601}, {**photo, "pixels": "?"}, {"width": 1}):
             self.assertIn(self.post("/api/card/100", bad)[0], (400, 422))
         self.assertEqual(self.post("/api/card/999", photo)[0], 422)
+
+    def test_what_cuts_out_portraits(self):
+        for name in ("worker.js", "modnet.onnx", "vision_wasm_internal.wasm"):
+            self.assertEqual(self.request("GET", f"/vision/{name}", token=None)[0], 200)
+        for name in ("README.md", "../app.js", "..%2Fapp.js", "", "none.js"):
+            self.assertEqual(self.request("GET", f"/vision/{name}", token=None)[0], 404)
 
     def test_game_folders(self):
         root = self.folder / "game" / "USRDIR"

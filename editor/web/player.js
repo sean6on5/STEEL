@@ -333,12 +333,30 @@ function personalData(p, row) {
 
 const LONGEST_SIDE = 1200; // of a photo. A card is much smaller, so larger ones only take longer
 
+const CARD_STYLES = {
+  vintage: ["Vintage card", "Shows a hockey card whole, in a frame."],
+  portrait: ["Portrait", "Removes the background and sizes the face like the game's own photos."],
+};
+// Kept in a cookie, as those still count after the editor starts again on another port.
+let cardStyle = /(?:^|; )cardStyle=portrait/.test(document.cookie) ? "portrait" : "vintage";
+
 /** The player's card. A photo dropped on it becomes the new one, in the mod folder. */
 function cardPicture(page) {
   let busy = false;
   const shown = el("div");
   const hint = el("p", { class: "quiet" });
-  const node = el("div", { class: "card" }, shown, hint);
+  const styles = el("div", { class: "card-styles", role: "radiogroup", "aria-label": "Kind of photo" },
+    Object.entries(CARD_STYLES).map(([style, [label, about]]) => el("label", { class: "check", title: about },
+      el("input", { type: "radio", name: "card-style", checked: style === cardStyle, onchange: () => {
+        cardStyle = style;
+        document.cookie = `cardStyle=${style}; max-age=31536000; samesite=strict`;
+        tell();
+      } }), label)));
+  const tell = () => {
+    hint.textContent = busy ? "Making the card…" : cardStyle === "portrait"
+      ? "Drop a portrait photo here. Its background is removed." : "Drop a photo of a hockey card here.";
+  };
+  const node = el("div", { class: "card" }, shown, hint, styles);
   const over = (on) => node.classList.toggle("over", on);
   node.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -355,18 +373,20 @@ function cardPicture(page) {
     const n = valueOf(page, "card");
     node.hidden = !schema.pictures.card || n === undefined;
     shown.replaceChildren(pictureOf("card", n) || el("p", { class: "quiet" }, `No player card p${n}.big in your game files.`));
-    hint.textContent = busy ? "Making the card…" : "Drop a photo here to make a new card.";
+    tell();
   });
   return node;
 
   async function make(files) {
     busy = true;
     note("");
-    hint.textContent = "Making the card…";
+    tell();
+    const style = cardStyle;
     try {
       if (!files.length) throw new Error("Your browser only gave a link to that photo. Save the photo first, then drag its file here.");
-      const photo = await photoPixels(files[0]);
-      const answer = await inTurn(() => api(`/api/card/${page.id}`, photo));
+      const picture = await openPhoto(files[0]);
+      const photo = style === "portrait" ? await portraitPixels(picture) : await photoPixels(picture);
+      const answer = await inTurn(() => api(`/api/card/${page.id}`, { ...photo, style }));
       const { number, given, replaced, shared } = answer.card;
       schema = await api("/api/schema"); // the card can be new
       pictureRound++;
@@ -384,14 +404,32 @@ function cardPicture(page) {
   }
 }
 
-/** A photo's size and its pixels, as base64. */
-async function photoPixels(file) {
-  let picture;
+async function openPhoto(file) {
   try {
-    picture = await createImageBitmap(file);
+    return await createImageBitmap(file);
   } catch {
     throw new Error(`${file.name} isn't a photo the editor can read. Use a JPG, PNG or WebP file.`);
   }
+}
+
+let cutter = null; // the worker that cuts players out of photos. It stays, as starting it takes a moment
+
+/** The player in a photo without the background, always in the same size and place. */
+async function portraitPixels(picture) {
+  cutter ||= new Worker("/vision/worker.js");
+  const made = await new Promise((resolve, reject) => {
+    cutter.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
+    cutter.onerror = () => {
+      cutter = null;
+      reject(new Error("The part of the editor that removes backgrounds couldn't start. Check that its editor/web/vision folder is there."));
+    };
+    cutter.postMessage(picture, [picture]);
+  });
+  return { width: made.width, height: made.height, pixels: await base64(made.pixels) };
+}
+
+/** A photo's size and its pixels, as base64. */
+async function photoPixels(picture) {
   const scale = Math.min(1, LONGEST_SIDE / Math.max(picture.width, picture.height));
   const width = Math.max(1, Math.round(picture.width * scale)), height = Math.max(1, Math.round(picture.height * scale));
   const canvas = el("canvas", { width, height });
@@ -400,13 +438,17 @@ async function photoPixels(file) {
   pen.drawImage(picture, 0, 0, width, height);
   picture.close();
   const { data } = pen.getImageData(0, 0, width, height);
+  return { width, height, pixels: await base64(data) };
+}
+
+async function base64(bytes) {
   const url = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(new Blob([data]));
+    reader.readAsDataURL(new Blob([bytes]));
   });
-  return { width, height, pixels: url.slice(url.indexOf(",") + 1) };
+  return url.slice(url.indexOf(",") + 1);
 }
 
 // A photo dropped beside its place would otherwise open in the window instead of the editor.

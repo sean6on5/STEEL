@@ -63,7 +63,9 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - New files are noticed when you open a roster or reload the window.
 
 **Player cards (PS3).** Drop a photo onto the card on a player's Personal Data tab to make a new one.
-- It's processed the way `run.py` in the HeadshotTool folder does it. The large picture in `playerheads` fills its frame, with what doesn't fit cut off evenly and the gradient on top. The small one in `playerheadssmall` shows the whole photo, with white beside it. The sizes are in `editor/cards.py`, and the gradient is `editor/cards/gradient.png`.
+- Choose the kind of photo under the card first. The editor remembers it.
+- Portrait is for a photo of the player. Its background is removed, unless it's see-through already, and the face gets the size and place it has in the game's own photos. Everything happens on your computer. What does it is in `editor/web/vision`, and the sizes are in `editor/cards.py`.
+- Vintage card is for a photo of a hockey card. It's processed the way `run.py` in the HeadshotTool folder does it. The large picture in `playerheads` fills its frame, with what doesn't fit cut off evenly and the gradient on top. The small one in `playerheadssmall` shows the whole photo, with white beside it. The sizes are in `editor/cards.py`, and the gradient is `editor/cards/gradient.png`.
 - Both `.big` files are written to your mod folder right away. The first time a file is replaced, the old one is kept beside it as a `.bak`. If your mod doesn't have that card yet, it's made from the original game's file, or from another card if there is none.
 - A player whose Has a card box is off gets it turned on, and one without a card number gets the first unused one. Those are part of the roster, so save to keep them.
 - JPG, PNG, WebP and anything else your browser can show will do.

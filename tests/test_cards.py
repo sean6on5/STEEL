@@ -55,6 +55,56 @@ class CardPictureTest(unittest.TestCase):
                 cards.photo(*size, data)
 
 
+def cutout(top=100, bottom=576, color=RED):
+    """A player as a block from the hair down."""
+    width, height = cards.CUTOUT
+    empty, line = bytes(width * 4), bytes(4 * 200) + bytes(color) * (width - 400) + bytes(4 * 200)
+    return cards.photo(width, height, empty * top + line * (bottom - top) + empty * (height - bottom))
+
+
+class PortraitTest(unittest.TestCase):
+    def rows(self, which, photo, x):
+        """The alpha from top to bottom."""
+        made = cards.portrait(which, photo)
+        self.assertEqual((made.kind, made.width, made.height), ("DXT5", *cards.FRAMES[which][:2]))
+        at = pixels(made)
+        return [at(x, y)[3] for y in range(made.height)]
+
+    def test_the_face_goes_where_the_games_faces_are(self):
+        # A mark between the eyes and one on the chin.
+        width, height = cards.CUTOUT
+        data = bytearray(cutout()[2])
+        for y in (246, 394):
+            for row in range(y - 4, y + 5):
+                data[(row * width + 314) * 4:(row * width + 327) * 4] = bytes(BLUE) * 13
+        for which, eyes, chin in ((cards.LARGE, (234, 126), 219), (cards.SMALL, (102, 66), 113)):
+            at = pixels(cards.portrait(which, cards.photo(width, height, bytes(data))))
+            for y in (eyes[1], chin):
+                self.assertGreater(at(eyes[0], y)[2], 150, (which, y))
+            self.assertEqual(at(eyes[0], eyes[1] + 20), RED)
+
+    def test_the_large_one_fades_out_at_the_bottom(self):
+        alpha = self.rows(cards.LARGE, cutout(), 234)
+        self.assertEqual((alpha[20], alpha[60], alpha[244], alpha[252], alpha[300]), (0, 255, 255, 0, 0))
+        self.assertTrue(alpha[245] > alpha[248] > alpha[251] > 0, alpha[244:253])
+        self.assertEqual(self.rows(cards.SMALL, cutout(), 102)[127], 255)
+
+    def test_a_photo_that_ends_early_fades_out_there(self):
+        for which, x in ((cards.LARGE, 234), (cards.SMALL, 102)):
+            alpha = self.rows(which, cutout(bottom=420), x)
+            end = max(y for y, a in enumerate(alpha) if a)
+            self.assertTrue(alpha[end] < 60 and 110 < alpha[end - 4] < 230, alpha[end - 9:end + 1])
+
+    def test_tall_hair_makes_the_player_smaller(self):
+        alpha = self.rows(cards.LARGE, cutout(top=30), 234)
+        self.assertEqual(alpha[1], 0)
+        self.assertEqual(alpha[7], 255)
+
+    def test_only_cutouts(self):
+        with self.assertRaises(ImageError):
+            cards.portrait(cards.LARGE, photo(20, 30))
+
+
 class CardFileTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

@@ -115,6 +115,7 @@ dialog input:is([type="search"], [type="number"]) {
 .card img { display: block; height: 160px; }
 .card p { margin: 0; }
 .card div + p { margin-top: 4px; }
+.card-styles { display: flex; gap: 16px; margin-top: 4px; }
 .head { display: flex; align-items: center; gap: 8px; height: auto; padding: 4px 8px; border-radius: 0; text-align: left; }
 .head > img, .head .blank, .head .face { width: 70px; height: 54px; flex: none; }
 .face { display: block; position: relative; overflow: hidden; aspect-ratio: 140 / 108; }
