@@ -94,17 +94,19 @@ async function editProject(project = null) {
   }
   if (!state.file) return loadRoster();
   showFile();
+  if (settingsOpen()) await openSettings(); // the formula can be this project's now
   note(`Saved the project ${state.projects.find((p) => p.id === done.saved).name}.`);
 }
 
 async function removeProject(project) {
-  const sure = await dialog(`Remove ${project.name}?`, el("p", {}, "It's only taken off the list. The roster, mod folder and career stats file stay where they are."),
+  const sure = await dialog(`Remove ${project.name}?`, el("p", {}, "It's only taken off the list. The roster, mod folder and career stats file stay where they are. If it has its own FHM import formula, that is lost."),
     [{ label: "Remove", main: true, give: () => true }]);
   if (!sure) return;
   try {
     state = await api(`/api/project/${project.id}/remove`, {});
-    if (state.file) showFile();
-    else await loadRoster();
+    if (!state.file) return await loadRoster();
+    showFile();
+    if (settingsOpen()) await openSettings();
   } catch (error) {
     showProblem(error);
   }

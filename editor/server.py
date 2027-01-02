@@ -958,15 +958,20 @@ class Editor:
     # ── Settings page ──────────────────────────────────────────────────────
 
     def formula(self):
-        """How FHM ratings become the game's, with what the person changed."""
-        return formulas.read(self.settings.preference("formula"), strict=False)
+        """How FHM ratings become the game's, with what the person changed for the open project."""
+        return formulas.read(self.settings.formula(self.project), strict=False)
 
     def import_choices(self):
         return fhm_import.choices(self.settings.preference("import"))
 
     def preferences(self):
-        formula = self.formula()
+        formula, project = self.formula(), self.current_project()
         return {
+            "project": project and {"name": project["name"], "own": self.settings.has_formula(project["id"])},
+            # Whose formula can be copied. Projects without their own have the shared one.
+            "copies": [*([{"id": "", "name": "Shared formula"}] if project else []),
+                       *({"id": p["id"], "name": p["name"]} for p in self.settings.projects()
+                         if p["id"] != self.project and self.settings.has_formula(p["id"]))],
             "formula": formula, "original": formulas.default_formula(),
             "levels": LEVELS, "examples": formulas.examples(formula, LEVELS),
             "skills": {role: list(names.items()) for role, names in formulas.SKILL_NAMES.items()},
@@ -975,15 +980,20 @@ class Editor:
         }
 
     def set_preferences(self, changes):
-        """Takes a whole formula, the import's starting choices, or both."""
+        """Takes a whole formula, the project to copy one from ("" for the shared one), or the import's starting
+        choices. The formula is the open project's own. The choices are for all projects."""
         with self.lock:
             stored = []
+            if "copy" in changes:
+                number = changes["copy"] and self.project_of(changes["copy"])["id"]
+                copied = formulas.read(self.settings.formula(number), strict=False)
+                stored.append(self.settings.set_formula(formulas.changes(copied), self.project))
             if "formula" in changes:
                 try:
                     formula = formulas.read(changes["formula"])
                 except ValueError as ex:
                     raise EditError(str(ex)) from ex
-                stored.append(self.settings.set_preference("formula", formulas.changes(formula)))
+                stored.append(self.settings.set_formula(formulas.changes(formula), self.project))
             if "import" in changes:
                 stored.append(self.settings.set_preference("import", fhm_import.choices(changes["import"])))
             if not all(stored):

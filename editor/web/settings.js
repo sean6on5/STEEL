@@ -53,12 +53,45 @@ function settingsPage(prefs) {
       showProblem(error);
       return undo?.();
     }
+    drawWhose();
     show();
     await tryAgain();
   });
 
+  // ── Whose formula it is ──────────────────────────────────────────────────
+
+  const title = el("h2");
+  const whose = el("p", { class: "quiet" });
+  const copyFrom = el("button", { type: "button", onclick: () => copyFormula() }, "Copy a formula…");
+  function drawWhose() {
+    const { project, copies } = prefs;
+    title.textContent = project ? `Rating formula of ${project.name}` : "Shared rating formula";
+    whose.textContent = !project ? "Projects use this one until you change theirs. Open a project to give it a formula of its own."
+      : project.own ? "This project has its own formula. Changes here leave your other projects alone."
+      : "This project still uses the shared formula. Change something here and it gets its own, which leaves your other projects alone.";
+    copyFrom.hidden = !copies.length || (copies.length === 1 && !copies[0].id && !project.own); // it's the same one
+  }
+
+  const copyFormula = async () => {
+    const from = el("select", { "aria-label": "Copy from" }, prefs.copies.map((p) => el("option", { value: p.id }, p.name)));
+    const chosen = await dialog("Copy a formula", el("div", { class: "import" }, from,
+      el("p", {}, `It replaces ${prefs.project ? `the formula of ${prefs.project.name}` : "the shared formula"}, for skaters and goalies. Later changes to one don't change the other.`)),
+    [{ label: "Copy", main: true, give: () => from.value }]);
+    if (chosen === null) return;
+    await inTurn(async () => {
+      try {
+        prefs = await api("/api/settings", { copy: chosen });
+        showProblem(null);
+      } catch (error) { return showProblem(error); }
+      drawWhose();
+      drawScale();
+      drawTable();
+      await tryAgain();
+    });
+  };
+
   const startOver = async () => {
-    const sure = await dialog("Put the original formula back?", el("p", {}, "Every change you made to the formula is lost, for skaters and goalies. Players you have imported stay as they are."),
+    const sure = await dialog("Put the original formula back?", el("p", {}, `Every change you made to ${prefs.project ? `the formula of ${prefs.project.name}` : "the shared formula"} is lost, for skaters and goalies. Players you have imported stay as they are.`),
       [{ label: "Put it back", main: true, give: () => true }]);
     if (!sure) return;
     await send((formula) => Object.assign(formula, structuredClone(prefs.original)));
@@ -272,23 +305,25 @@ function settingsPage(prefs) {
       tick("career", "Career stats"), tick("sameAge", "Same age in the game as in that season"));
   };
 
+  drawWhose();
   drawScale();
   drawStarts();
   drawTable();
   return el("div", { class: "settings" },
     el("div", { class: "row-buttons" }, el("h1", {}, "Settings"), el("button", { type: "button", onclick: closeSettings }, db ? "Back to the roster" : "Back")),
-    el("p", { class: "quiet" }, "Changes are kept as you make them, for all your projects. They count for players you import from now on."),
+    el("p", { class: "quiet" }, "Changes are kept as you make them. They count for players you import from now on."),
     el("h2", {}, "Importing a player from FHM"),
-    el("p", {}, "What is chosen when you start an import. You can still change it each time."),
+    el("p", {}, "What is chosen when you start an import. You can still change it each time. These are the same for all your projects."),
     starts,
-    el("h2", {}, "Rating formula"),
+    title,
+    whose,
     el("p", {}, "How an FHM rating becomes a rating in the game. Results always stay from 36 to 99."),
     scale,
     el("h3", {}, "Try it on a player"),
     status,
     el("div", { class: "row-buttons settings-try" }, search, people, season),
     summary,
-    el("div", { class: "row-buttons" }, roles, resetAll),
+    el("div", { class: "row-buttons" }, roles, copyFrom, resetAll),
     el("p", { class: "quiet" }, "A rating with its own numbers ignores the ones above. Leave its boxes empty to use those. Changed ratings are in bold."),
     table);
 }

@@ -293,6 +293,38 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((answer["project"], answer["folders"][0]["path"]), (first["saved"], classic["mod"]))
         self.assertEqual([p["name"] for p in Settings(self.settings_path).projects()], ["Classic", "NCAA"])
 
+    def test_formula_by_project(self):
+        classic, ncaa = self.make_projects()
+        first = self.post("/api/project", {"name": "Classic", **classic})[1]["saved"]
+        second = self.post("/api/project", {"name": "NCAA", **ncaa})[1]["saved"]
+
+        self.post(f"/api/project/{first}/open", {"discard": True})
+
+        def middle(**change):
+            if change:
+                about = self.post("/api/settings", {"formula": {"middle": change["to"]}})[1]
+            else:
+                about = self.json("GET", "/api/settings")[1]
+            return about["formula"]["middle"], about["project"]
+        self.assertEqual(middle(), (85, {"name": "Classic", "own": False}))
+        self.assertEqual(middle(to=80), (80, {"name": "Classic", "own": True}))
+        self.post(f"/api/project/{second}/open", {"discard": True})
+        self.assertEqual(middle(), (85, {"name": "NCAA", "own": False}))
+        self.assertEqual([c["id"] for c in self.json("GET", "/api/settings")[1]["copies"]], ["", first])
+        about = self.post("/api/settings", {"copy": first})[1]
+        self.assertEqual((about["formula"]["middle"], about["project"]["own"]), (80, True))
+        self.assertEqual(middle(to=70)[0], 70)
+        self.post(f"/api/project/{first}/open", {"discard": True})
+        self.assertEqual(middle()[0], 80)
+        # Renaming a project keeps its formula. Removing it takes the formula along, and the shared one is back.
+        self.post("/api/project", {"id": first, "name": "Old", **classic})
+        self.assertEqual(middle(), (80, {"name": "Old", "own": True}))
+        self.post(f"/api/project/{first}/remove", {})
+        self.assertEqual(middle(), (85, None))
+        self.assertEqual(Settings(self.settings_path).formula(second), {"middle": 70})
+        self.assertFalse(Settings(self.settings_path).has_formula(first))
+        self.assertEqual(self.post("/api/settings", {"copy": "gone"})[0], 422)
+
     def test_files_chosen_in_a_project_are_its_own(self):
         classic, ncaa = self.make_projects()
         self.post("/api/folder/mod", {"path": classic["mod"]})
