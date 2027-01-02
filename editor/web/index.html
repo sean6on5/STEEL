@@ -24,6 +24,7 @@
 <script src="/app.js" defer></script>
 <script src="/career_tool.js" defer></script>
 <script src="/transactions.js" defer></script>
+<script src="/settings.js" defer></script>
 </head>
 <body>
 <header>
@@ -33,11 +34,13 @@
   <button id="career-tool" type="button" hidden>Career Stat Update Tool</button>
   <button id="game-files" type="button" hidden>Game files…</button>
   <button id="project" type="button" hidden></button>
+  <button id="settings-button" type="button">Settings</button>
   <span id="file"></span>
   <span id="unsaved" role="status"></span>
 </header>
 <p id="problem" role="alert" hidden></p>
 <main id="start" hidden></main>
+<main id="settings" hidden></main>
 <main id="editor" hidden>
   <div class="tabs" id="sections" role="tablist" aria-label="Sections"></div>
   <div class="panes" id="panes">

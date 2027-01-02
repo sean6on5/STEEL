@@ -7,6 +7,11 @@ from .fhm import GAME_TEAMS, fold
 
 PARTS = ("bio", "attributes", "career")
 
+# What the import starts with, which the Settings page can change: the parts that are ticked, the
+# season the ratings are from, and whether the birth year moves.
+CHOICES = {"bio": (True, False), "attributes": (True, False), "career": (True, False),
+           "sameAge": (True, False), "season": ("best", "latest")}
+
 # Where FHM calls a country something else than fields.NATIONALITIES does.
 NATION_NAMES = {"Czechia": "Czech Republic"}
 NATIONS = {name: number for number, name in f.NATIONALITIES.items()}
@@ -23,6 +28,12 @@ REGIONS = {
 GAME_SEASON = 2016  # the game takes place in 2015-16, and works out ages from that
 NORTH_AMERICA = {0, 14}
 NOWHERE = 127
+
+
+def choices(stored):
+    """All the import's starting choices, from some that were stored."""
+    stored = stored if isinstance(stored, dict) else {}
+    return {name: ways[ways.index(stored[name])] if stored.get(name) in ways else ways[0] for name, ways in CHOICES.items()}
 
 
 def _nation(name):
@@ -112,25 +123,28 @@ def penalties(person, year):
     return minutes[max(enough)] / games[max(enough)] if enough else None
 
 
-def seasons(person):
+def seasons(person, formula=None):
     """Each season FHM rated someone in, with the overall the converted ratings would have."""
     found = []
     for year, skills in person["ratings"].items():
         place = convert.position(skills)
         found.append({"year": year, "position": place, "ability": skills["ability"],
-                      "overall": convert.overall(convert.convert(skills, penalties(person, year)), place)})
+                      "overall": convert.overall(convert.convert(skills, penalties(person, year), formula), place)})
     return found
 
 
-def best_season(rated):
-    """The year someone was at their best. The latest one if several were as good."""
+def first_season(rated, which="best"):
+    """The year to start with: the "latest", or the one someone was at their best, the latest of several as good."""
+    if which == "latest":
+        return max((season["year"] for season in rated), default=None)
     return max(rated, key=lambda season: (season["overall"], season["year"]))["year"] if rated else None
 
 
-def attributes(person, year, fields):
+def attributes(person, year, fields, formula=None):
     """The ratings, position, style and habits from one season."""
     skills = person["ratings"][year]
-    values = {key: value for key, value in convert.convert(skills, penalties(person, year)).items() if key in fields}
+    values = {key: value for key, value in convert.convert(skills, penalties(person, year), formula).items()
+              if key in fields}
     if "position" in fields and not person["goalie"]:
         values["position"] = convert.position(skills)
     return values

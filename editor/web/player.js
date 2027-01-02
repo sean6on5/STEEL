@@ -1213,6 +1213,7 @@ async function importPlayer(selected) {
   let person = null; // the row chosen in the list
   let found = null;  // what the game would get
   let asked = 0;
+  let started = false; // the choices from the Settings page are in
 
   const list = new List([
     { label: "Match", width: "200px", value: (r) => r.order, text: (r) => r.item.why },
@@ -1256,6 +1257,11 @@ async function importPlayer(selected) {
 
   /** Sets up the choices for a newly chosen person. */
   const fill = () => {
+    if (!started) {
+      started = true;
+      parts.bio.checked = found.start.bio;
+      sameAge.checked = found.start.sameAge;
+    }
     const kind = found.goalie ? "goalie" : "skater";
     const fits = (p) => (p.pos === "G") === found.goalie;
     // The selected player comes first, then anyone in the roster with the same name.
@@ -1273,10 +1279,10 @@ async function importPlayer(selected) {
     if (!found.seasons.length) season.append(el("option", {}, "FHM has no ratings for this player"));
     season.disabled = !found.seasons.length;
     parts.attributes.disabled = !found.seasons.length;
-    parts.attributes.checked = found.seasons.length > 0;
+    parts.attributes.checked = found.start.attributes && found.seasons.length > 0;
     const total = found.games.season + found.games.playoffs;
     parts.career.disabled = !total || !found.careerFile;
-    parts.career.checked = !parts.career.disabled;
+    parts.career.checked = found.start.career && !parts.career.disabled;
     games.textContent = !total ? "Career stats (none in the NHL)"
       : found.careerFile ? `Career stats (${number(found.games.season)} games, ${number(found.games.playoffs)} in the playoffs)`
       : "Career stats (choose nhlng.db on the Career Data tab first)";
@@ -1328,9 +1334,10 @@ async function importPlayer(selected) {
       el("p", { class: "quiet" }, target.value ? "Equipment, traits, contract and team stay as they are." :
         "New players get default equipment, no traits and no team."));
     if (parts.attributes.checked && found.year) {
-      preview.append(el("p", { class: "quiet" }, found.goalie
-        ? "Breakaway, poise, poke check and durability come in at 85 and endurance at 88, for you to adjust."
-        : "Hand-eye, poise and durability come in at 85, for you to adjust."));
+      const fixed = [...groupBy(ratings.filter((key) => key.slice(7) in found.fixed), (key) => found.fixed[key.slice(7)])]
+        .map(([value, keys]) => `${new Intl.ListFormat("en").format(keys.map((key) => kind.fields[key].label))} at ${value}`);
+      preview.append(el("p", { class: "quiet" }, fixed.length ? `The same for everyone, for you to adjust: ${fixed.join("; ")}. ` : "",
+        "The Settings page has the formula for these ratings."));
     }
     parts.bio.disabled = !target.value;
     if (!target.value && !parts.bio.checked) { parts.bio.checked = true; return draw(); }

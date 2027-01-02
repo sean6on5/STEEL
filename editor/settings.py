@@ -1,4 +1,5 @@
-"""Remembers projects, recently opened rosters, the career stats file and the game folders between runs."""
+"""Remembers projects, recently opened rosters, the career stats file, the game folders
+and what was changed on the Settings page between runs."""
 
 import json
 import os
@@ -26,6 +27,7 @@ class Settings:
     def __init__(self, path=None):
         self.path = Path(path) if path else _default_path()
         self._recent, self._career, self._folders, self._tools, self._projects = [], None, {}, {}, []
+        self._preferences = {}
         self._read()
 
     def _read(self):
@@ -40,6 +42,8 @@ class Settings:
         self._career = career if isinstance(career, str) else None
         self._folders = _texts(stored.get("folders"))
         self._tools = _texts(stored.get("tools"))
+        preferences = stored.get("preferences")
+        self._preferences = preferences if isinstance(preferences, dict) else {}
         self._projects = [{part: "" for part in PARTS} | _texts(p) for p in projects
                           if {"id", "name", "roster"} <= _texts(p).keys()] if isinstance(projects, list) else []
 
@@ -61,6 +65,28 @@ class Settings:
     def remove_project(self, number):
         self._read()
         self._projects = [p for p in self._projects if p["id"] != number]
+        self._preferences = {**self._preferences, "formulas": {
+            key: formula for key, formula in self._formulas().items() if key != number}}
+        return self._write()
+
+    def _formulas(self):
+        """The FHM import formulas of the projects that have their own, by project ID."""
+        formulas = self._preferences.get("formulas")
+        return formulas if isinstance(formulas, dict) else {}
+
+    def has_formula(self, project):
+        return project in self._formulas()
+
+    def formula(self, project=None):
+        """What was changed in a project's formula. Without one of its own, or without a project, that's the shared one."""
+        return self._formulas()[project] if self.has_formula(project) else self._preferences.get("formula")
+
+    def set_formula(self, value, project=None):
+        """Returns whether it could be stored."""
+        if not project:
+            return self.set_preference("formula", value)
+        self._read()
+        self._preferences = {**self._preferences, "formulas": {**self._formulas(), project: value}}
         return self._write()
 
     # ── The rest ───────────────────────────────────────────────────────────
@@ -104,10 +130,21 @@ class Settings:
         self._tools = {**self._tools, kind: path}
         self._write()
 
+    def preference(self, name):
+        """Something changed on the Settings page, as it was stored, or None."""
+        return self._preferences.get(name)
+
+    def set_preference(self, name, value):
+        """Returns whether it could be stored."""
+        self._read()
+        self._preferences = {**self._preferences, name: value}
+        return self._write()
+
     def _write(self):
         """Returns whether it worked. Mostly that's a convenience, so it never blocks opening a roster."""
         text = json.dumps({"recent": self._recent, "career": self._career, "folders": self._folders,
-                           "tools": self._tools, "projects": self._projects}, indent=2)
+                           "tools": self._tools, "projects": self._projects,
+                           "preferences": self._preferences}, indent=2)
         beside = self.path.with_name(self.path.name + ".new")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)

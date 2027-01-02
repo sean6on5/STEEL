@@ -16,7 +16,8 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, gear, images, logos, masks, models, namemaps, preview, rings, teamart
+from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, preview, rings, teamart
+from . import convert as formulas
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
 from .fhm import FOLDER as FHM_FOLDER
@@ -44,6 +45,7 @@ STATIC = {
     "/lines.js": ("lines.js", "text/javascript; charset=utf-8"),
     "/ringart.js": ("ringart.js", "text/javascript; charset=utf-8"),
     "/strategy.js": ("strategy.js", "text/javascript; charset=utf-8"),
+    "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/rings.js": ("rings.js", "text/javascript; charset=utf-8"),
     "/player.js": ("player.js", "text/javascript; charset=utf-8"),
     "/projects.js": ("projects.js", "text/javascript; charset=utf-8"),
@@ -52,6 +54,7 @@ STATIC = {
     **{f"/fonts/{font.name}": (f"fonts/{font.name}", "font/woff2") for font in (WEB / "fonts").glob("*.woff2")},
     **{f"/strategies/{rink.name}": (f"strategies/{rink.name}", "image/webp") for rink in (WEB / "strategies").glob("*.webp")},
 }
+LEVELS = (10, 12, 15, 17, 20)  # the FHM ratings the Settings page shows as examples
 MAX_BODY = 1024 * 1024
 MAX_PHOTO = 24 * 1024 * 1024  # LARGEST in cards.py squared, as base64
 MAX_RINGS = 8 * 1024 * 1024  # seven rings as base64, and their logo
@@ -896,16 +899,20 @@ class Editor:
         """Someone from the exports as the game would have them, with the ratings of one season."""
         roster, person = self.open_roster(), self._fhm_person(number)
         limits = roster.field_limits(person["goalie"])
-        rated = fhm_import.seasons(person)
+        formula, start = self.formula(), self.import_choices()
+        rated = fhm_import.seasons(person, formula)
         if year not in person["ratings"]:
-            year = fhm_import.best_season(rated)
+            year = fhm_import.first_season(rated, start["season"])
         return {
             "goalie": person["goalie"],
             "bio": fhm_import.bio(person, limits, roster.draft_teams()),
             "sameAge": fhm_import.bio(person, limits, roster.draft_teams(), year).get("born"),
             "seasons": rated,
             "year": year,
-            "attributes": fhm_import.attributes(person, year, limits) if year else {},
+            "attributes": fhm_import.attributes(person, year, limits, formula) if year else {},
+            "fixed": {code: rule["fixed"] for code, rule in formula["goalie" if person["goalie"] else "skater"].items()
+                      if "fixed" in rule},
+            "start": start,
             "games": {phase: sum(row["gp"] for row in nhl_only(person["stats"])[phase]) for phase in PHASES},
             "careerFile": bool(self.career),
         }
@@ -933,7 +940,7 @@ class Editor:
         if "attributes" in parts:
             if year not in person["ratings"]:
                 raise EditError("FHM has no ratings for that season.")
-            values.update(fhm_import.attributes(person, year, limits))
+            values.update(fhm_import.attributes(person, year, limits, self.formula()))
         if pid is None:
             if goalie:
                 values = {**{key: v for key, v in fhm_import.NEW_GOALIE.items() if key in limits}, **values}
@@ -947,6 +954,90 @@ class Editor:
             self.career.set_rows(pid, goalie, {
                 phase: self.career.fit(stats[phase], goalie, phase)[0] for phase in PHASES})
         return pid
+
+    # ── Settings page ──────────────────────────────────────────────────────
+
+    def formula(self):
+        """How FHM ratings become the game's, with what the person changed for the open project."""
+        return formulas.read(self.settings.formula(self.project), strict=False)
+
+    def import_choices(self):
+        return fhm_import.choices(self.settings.preference("import"))
+
+    def preferences(self):
+        formula, project = self.formula(), self.current_project()
+        return {
+            "project": project and {"name": project["name"], "own": self.settings.has_formula(project["id"])},
+            # Whose formula can be copied. Projects without their own have the shared one.
+            "copies": [*([{"id": "", "name": "Shared formula"}] if project else []),
+                       *({"id": p["id"], "name": p["name"]} for p in self.settings.projects()
+                         if p["id"] != self.project and self.settings.has_formula(p["id"]))],
+            "formula": formula, "original": formulas.default_formula(),
+            "levels": LEVELS, "examples": formulas.examples(formula, LEVELS),
+            "skills": {role: list(names.items()) for role, names in formulas.SKILL_NAMES.items()},
+            "ratings": {"skater": fields.SKATER_RATINGS, "goalie": fields.GOALIE_RATINGS},
+            "import": self.import_choices(),
+        }
+
+    def set_preferences(self, changes):
+        """Takes a whole formula, the project to copy one from ("" for the shared one), or the import's starting
+        choices. The formula is the open project's own. The choices are for all projects."""
+        with self.lock:
+            stored = []
+            if "copy" in changes:
+                number = changes["copy"] and self.project_of(changes["copy"])["id"]
+                copied = formulas.read(self.settings.formula(number), strict=False)
+                stored.append(self.settings.set_formula(formulas.changes(copied), self.project))
+            if "formula" in changes:
+                try:
+                    formula = formulas.read(changes["formula"])
+                except ValueError as ex:
+                    raise EditError(str(ex)) from ex
+                stored.append(self.settings.set_formula(formulas.changes(formula), self.project))
+            if "import" in changes:
+                stored.append(self.settings.set_preference("import", fhm_import.choices(changes["import"])))
+            if not all(stored):
+                raise EditError(f"Couldn't write {self.settings.path}, so the change isn't kept.")
+        return self.preferences()
+
+    def try_people(self, query):
+        """People with a career in the FHM data, to try the formula on."""
+        if not fold(query):
+            return []
+        return self.library.suggest("", "", "", False, query, limit=40, everyone=True)
+
+    def try_formula(self, number, year=None):
+        """Someone's ratings with the formula as it is now and as it came, and those in the open roster."""
+        person, formula = self._fhm_person(number), self.formula()
+        rated = fhm_import.seasons(person, formula)
+        if not rated:
+            raise EditError("FHM has no ratings for this player.")
+        if year not in person["ratings"]:
+            year = fhm_import.first_season(rated)
+        place = formulas.position(person["ratings"][year])
+
+        def ratings(how):
+            values = formulas.convert(person["ratings"][year], fhm_import.penalties(person, year), how)
+            return {"overall": formulas.overall(values, place),
+                    "ratings": {key[7:]: value for key, value in values.items() if key.startswith("rating:")}}
+        return {"id": number, "name": f"{person['first']} {person['last']}".strip(), "goalie": place == 4,
+                "year": year, "seasons": rated, "now": ratings(formula), "original": ratings(None),
+                "roster": self._ratings_here(person, place == 4)}
+
+    def _ratings_here(self, person, goalie):
+        """The ratings the same person has in the open roster, if it's clear who that is."""
+        if not self.roster:
+            return None
+        name = fold(f"{person['first']} {person['last']}")
+        same = [p for p in self.roster.players
+                if (p["pos"] == "G") == goalie and fold(f"{p['first']} {p['last']}") == name]
+        if len(same) > 1:
+            same = [p for p in same if p["born"] == person["born"]]
+        if len(same) != 1:
+            return None
+        values = self.roster.player(same[0]["id"])["values"]
+        return {"overall": same[0]["overall"],
+                "ratings": {key[7:]: value for key, value in values.items() if key.startswith("rating:")}}
 
     # ── Career Stat Update Tool ────────────────────────────────────────────
 
@@ -1165,6 +1256,13 @@ def make_server(editor, port=0):
                     return editor.career_matches()
                 case ["career-tool", "file"]:
                     return editor.career_file()
+                case ["settings"]:
+                    return editor.preferences()
+                case ["settings", "people"]:
+                    return editor.try_people(query.get("q", ""))
+                case ["settings", "try", person]:
+                    year = query.get("year")
+                    return editor.try_formula(int(person), int(year) if year else None)
                 case ["fhm"]:
                     editor.library.start()
                     return editor.library.status()
@@ -1202,6 +1300,8 @@ def make_server(editor, port=0):
                 case ["save"]:
                     editor.save(bool(body.get("force")))
                     return editor.state()
+                case ["settings"]:
+                    return editor.set_preferences(body)
                 case ["save-as"]:
                     return {"saved": editor.save_as(), **editor.state()}
                 case ["mask", ("import" | "export") as way, style, paint] if style.isdecimal() and paint.isdecimal():
