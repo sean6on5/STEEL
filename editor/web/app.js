@@ -254,7 +254,10 @@ const SECTIONS = {
 };
 
 /** Sections without a list of their own. Each fills the element with its name. */
-const PAGES = { transactions: { label: "Transactions", draw: (node) => transactionsPage(node) } };
+const PAGES = {
+  transactions: { label: "Transactions", draw: (node) => transactionsPage(node) },
+  textures: { label: "Other Textures", draw: (node) => otherTextures(node) },
+};
 
 let current = "players";
 /** Per section: its list, filter values, open tab and selected row. Kept while you switch. */
@@ -475,6 +478,7 @@ async function loadRoster() {
   db = index ? prepare(index) : null;
   texts = null;
   forgetSongs();
+  forgetFiles();
   handPicked = { picks: new Map(), done: new Map() };
   schema = lists;
   sheet = null;
@@ -570,6 +574,7 @@ $("project").addEventListener("click", async () => {
 async function reloadLists(name = current, id = views[name]?.row?.item.id) {
   texts = null;
   forgetSongs();
+  forgetFiles();
   delete views.loc;
   delete views.music;
   if (PAGES[name] || SECTIONS[name].load) { schema = await api("/api/schema"); await refreshLists(); return showSection(name); }

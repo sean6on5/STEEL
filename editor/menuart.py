@@ -47,6 +47,25 @@ def _find(data):
     raise ImageError("no picture")
 
 
+def files(data):
+    """[(what is in it, without its compression, its name)] for every file in an archive."""
+    try:
+        found = []
+        for at, start, size in _entries(data):
+            inside = data[start:start + size]
+            name = data[at + 8:data.index(b"\0", at + 8)].decode("latin-1").replace("\\", "/")
+            found.append((archives.unpack(inside) if len(inside) > 5 else inside, name))
+        return found
+    except (struct.error, IndexError, ValueError) as ex:
+        raise ImageError("damaged") from ex
+
+
+def put_file(data, number, fresh):
+    """The archive with other bytes for the file with that place in the list. They're stored uncompressed."""
+    entries = _entries(data)
+    return _swapped(data, entries, *entries[number], fresh)
+
+
 def picture(data):
     return _find(data)[2]
 

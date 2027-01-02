@@ -189,6 +189,15 @@ An all-in-one editor for players, teams and arenas is being built in the `editor
 - Importing changes the file in your mod folder, and the first one is kept beside it as a `.bak` file. If your mod doesn't have the file, it gets a changed copy of the original game's. The original game is never changed.
 - `editor/rpsgl.py` reads and changes the files. A building has about 40 textures and its 3D model in one file. The labels come from the names of the model's materials.
 
+**Other Textures.** This tab has every texture file in your mod and the original game, by folder, for what the other tabs don't cover, such as referees, nets, ice spray and menu screens.
+- Open folders to get to a file, or search. The search looks in the open folder and everything below it. All files, Your mod and Original game choose what is listed, and the In column says which of the two has a file.
+- A file shows every texture in it, with Import and Export. Click a picture to see it larger. Untick Show transparency for textures whose alpha channel is shine.
+- Importing changes the file in your mod folder, and the first one is kept beside it as a `.bak` file. If your mod doesn't have the file, it gets a changed copy of the original game's. The original game is never changed.
+- `.rpsgl` textures follow the same rules as those of the arenas. Pictures in the menus' `.big` files have to keep their size. Both are converted to the format of the texture they replace.
+- Xbox 360 files can be looked at, with only the first picture of an `.rx2`, but not changed. Nor can reflections, such as those in `rendering/enviro`.
+- Files of 3D models and menu screens are listed too, and some have no textures.
+- Refresh looks for files that were added since. `editor/containers.py` reads and changes the files.
+
 **Power rings (PS3).** The Power Ring tab of an arena makes the animated light boards around the stands. It comes from the Power Ring Maker, and shows each ring as it is now above the new one.
 - A ring is seven animations: goal, power play, win, go team, make noise, logo and big logo. Each can have its own text, background, size, colors and one of 19 animations. The name, colors and logo start as those of the home team.
 - Save to mod folder writes `powerring_[number]_[0-6].rpsgl` in `rendering/effects`, and beside each the `powerring_lighting` file with the light it throws on the arena. Untick Make a new one to leave one as it is. The first time a file is replaced, the old one is kept as a `.bak`.
