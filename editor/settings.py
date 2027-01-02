@@ -65,6 +65,28 @@ class Settings:
     def remove_project(self, number):
         self._read()
         self._projects = [p for p in self._projects if p["id"] != number]
+        self._preferences = {**self._preferences, "formulas": {
+            key: formula for key, formula in self._formulas().items() if key != number}}
+        return self._write()
+
+    def _formulas(self):
+        """The FHM import formulas of the projects that have their own, by project ID."""
+        formulas = self._preferences.get("formulas")
+        return formulas if isinstance(formulas, dict) else {}
+
+    def has_formula(self, project):
+        return project in self._formulas()
+
+    def formula(self, project=None):
+        """What was changed in a project's formula. Without one of its own, or without a project, that's the shared one."""
+        return self._formulas()[project] if self.has_formula(project) else self._preferences.get("formula")
+
+    def set_formula(self, value, project=None):
+        """Returns whether it could be stored."""
+        if not project:
+            return self.set_preference("formula", value)
+        self._read()
+        self._preferences = {**self._preferences, "formulas": {**self._formulas(), project: value}}
         return self._write()
 
     # ── The rest ───────────────────────────────────────────────────────────
