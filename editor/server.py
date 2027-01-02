@@ -16,7 +16,7 @@ from pathlib import Path
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, preview, rings, teamart
+from . import APP_NAME, arena_data, arenas, cards, career_tool, dxt, fhm_import, fields, gear, images, logos, masks, models, namemaps, pasted, preview, rings, teamart
 from . import convert as formulas
 from .career import PHASES, Career
 from .dbfile import ChangedOnDisk, DbFile, SaveError
@@ -901,6 +901,18 @@ class Editor:
             answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
         return answer
 
+    def pasted_stats(self, pid, table, leagues=None, names=None):
+        """The seasons in a table copied from a web page, trimmed to what this file can hold. Stores nothing."""
+        roster = self.open_roster()
+        goalie = roster.is_goalie(pid)
+        if not self.career:
+            raise EditError("Choose the nhlng.db to keep career stats in first.")
+        answer = {**pasted.career(table, goalie, roster.teams, leagues, names), "notes": []}
+        for phase in PHASES:
+            answer[phase], notes = self.career.fit(answer[phase], goalie, phase)
+            answer["notes"] += [f"{'Playoffs ' if phase == 'playoffs' else ''}{note}" for note in notes]
+        return answer
+
     def fhm_people(self, pid, query):
         """Skaters and goalies, whether or not they have a career. Without a search, those like `pid`."""
         roster = self.open_roster()
@@ -979,15 +991,20 @@ class Editor:
     # ── Settings page ──────────────────────────────────────────────────────
 
     def formula(self):
-        """How FHM ratings become the game's, with what the person changed."""
-        return formulas.read(self.settings.preference("formula"), strict=False)
+        """How FHM ratings become the game's, with what the person changed for the open project."""
+        return formulas.read(self.settings.formula(self.project), strict=False)
 
     def import_choices(self):
         return fhm_import.choices(self.settings.preference("import"))
 
     def preferences(self):
-        formula = self.formula()
+        formula, project = self.formula(), self.current_project()
         return {
+            "project": project and {"name": project["name"], "own": self.settings.has_formula(project["id"])},
+            # Whose formula can be copied. Projects without their own have the shared one.
+            "copies": [*([{"id": "", "name": "Shared formula"}] if project else []),
+                       *({"id": p["id"], "name": p["name"]} for p in self.settings.projects()
+                         if p["id"] != self.project and self.settings.has_formula(p["id"]))],
             "formula": formula, "original": formulas.default_formula(),
             "levels": LEVELS, "examples": formulas.examples(formula, LEVELS),
             "skills": {role: list(names.items()) for role, names in formulas.SKILL_NAMES.items()},
@@ -996,15 +1013,20 @@ class Editor:
         }
 
     def set_preferences(self, changes):
-        """Takes a whole formula, the import's starting choices, or both."""
+        """Takes a whole formula, the project to copy one from ("" for the shared one), or the import's starting
+        choices. The formula is the open project's own. The choices are for all projects."""
         with self.lock:
             stored = []
+            if "copy" in changes:
+                number = changes["copy"] and self.project_of(changes["copy"])["id"]
+                copied = formulas.read(self.settings.formula(number), strict=False)
+                stored.append(self.settings.set_formula(formulas.changes(copied), self.project))
             if "formula" in changes:
                 try:
                     formula = formulas.read(changes["formula"])
                 except ValueError as ex:
                     raise EditError(str(ex)) from ex
-                stored.append(self.settings.set_preference("formula", formulas.changes(formula)))
+                stored.append(self.settings.set_formula(formulas.changes(formula), self.project))
             if "import" in changes:
                 stored.append(self.settings.set_preference("import", fhm_import.choices(changes["import"])))
             if not all(stored):
@@ -1361,6 +1383,8 @@ def make_server(editor, port=0):
                     return editor.change_songs(what, [int(slot) for slot in body["slots"]])
                 case ["career-file"]:
                     return {"chosen": editor.use_career_file(body.get("path")), **editor.state()}
+                case ["pasted-stats", number]:
+                    return editor.pasted_stats(int(number), body["table"], body.get("leagues"), body.get("teams"))
             with editor.lock:
                 match parts:
                     case ["player", number]:

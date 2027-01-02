@@ -1079,6 +1079,7 @@ function careerStats(page) {
           type: "button", "aria-pressed": String(key === phase), onclick: () => { phase = key; draw(career); } }, label))),
         el("button", { type: "button", onclick: addSeason }, "Add season"),
         el("button", { type: "button", onclick: () => importCareer(page, career, store) }, "Import career from FHM…"),
+        el("button", { type: "button", onclick: () => pasteCareer(page, career, store) }, "Paste from Elite Prospects…"),
         el("button", { type: "button", disabled: !career.rows.season.length && !career.rows.playoffs.length, onclick: async () => {
           if (await clearCareers([db.player.get(page.id)])) load();
         } }, "Clear career stats…")),
@@ -1110,34 +1111,14 @@ async function whenFhmReady(status, ready) {
 
 // ── Importing careers ──────────────────────────────────────────────────────
 
-async function importCareer(page, career, store) {
-  const me = db.player.get(page.id);
-  const go = el("button", { type: "button", disabled: true });
-  const status = el("p", { role: "status" });
-  const seasons = el("div", { class: "seasons" });
-  let stats = null;
+/** The seasons found for a player, each with a box to tick, and what to do with the ones already there.
+ * `go` is the button that imports them. */
+function seasonPicker(career, go) {
+  const node = el("div", { class: "seasons" });
   let ticks = []; // [checkbox, phase, row]
-  let asked = 0;
-
-  const list = new List([
-    { label: "Match", width: "210px", value: (r) => r.order, text: (r) => r.item.why },
-    { label: "Name", value: (r) => r.item.last, text: (r) => nameOf(r.item) },
-    { label: "Born", width: "96px", value: (r) => r.item.born, text: (r) => r.item.born && birthday(r.item.born) },
-    { label: "Years", width: "96px", value: (r) => r.item.from, text: (r) => `${r.item.from}-${r.item.to}` },
-    { label: "GP", width: "64px", right: true, value: (r) => r.item.gp },
-  ], { label: "Players in the FHM data", onSelect: (r) => choose(r.item) });
-  list.none.textContent = "Nobody in the FHM data has a similar name. Search for someone else.";
-
-  const choose = async (person) => {
-    const mine = ++asked;
-    go.disabled = true;
-    try {
-      const found = await api(`/api/fhm/stats/${person.id}/${page.id}`);
-      if (mine === asked) drawSeasons(found);
-    } catch (error) { if (mine === asked) seasons.replaceChildren(error.message); }
-  };
-  const drawSeasons = (found) => {
-    stats = found;
+  const count = () => { go.disabled = !ticks.some(([input]) => input.checked); };
+  const clear = (...text) => { ticks = []; node.replaceChildren(...text); count(); };
+  const draw = (found) => {
     ticks = [];
     const tables = Object.entries(PHASES).filter(([key]) => found[key].length).map(([key, label]) => {
       const columns = career.columns[key];
@@ -1155,11 +1136,52 @@ async function importCareer(page, career, store) {
             columns.map((c) => el("td", { class: "right" }, show(c.key, row[c.key] ?? 0))));
         })));
     });
-    seasons.replaceChildren(...(found.notes.length ? [el("p", { class: "warn" }, `Too big for the game: ${found.notes.join("; ")}.`)] : []), ...tables);
+    node.replaceChildren(...(found.notes.length ? [el("p", { class: "warn" }, `Too big for the game: ${found.notes.join("; ")}.`)] : []), ...tables);
     count();
   };
-  const count = () => { go.disabled = !ticks.some(([input]) => input.checked); };
 
+  const replace = el("input", { type: "radio", name: "how", checked: true });
+  const add = el("input", { type: "radio", name: "how" });
+  const has = career.rows.season.length || career.rows.playoffs.length;
+  const how = has ? el("div", { class: "row-buttons" }, el("label", { class: "check" }, replace, "Replace the stats already there"),
+    el("label", { class: "check" }, add, "Only add seasons that aren't there")) : null;
+  const changes = () => {
+    const all = {};
+    for (const key of Object.keys(PHASES)) {
+      const old = has && add.checked ? career.rows[key] : [];
+      const there = new Set(old.map((r) => `${r.year} ${r.league}`));
+      all[key] = [...old, ...ticks.filter(([input, p, r]) => input.checked && p === key && !there.has(`${r.year} ${r.league}`))
+        .map(([, , r]) => ({ ...r, row: null }))];
+    }
+    return all;
+  };
+  return { node, how, draw, clear, changes };
+}
+
+async function importCareer(page, career, store) {
+  const me = db.player.get(page.id);
+  const go = el("button", { type: "button", disabled: true });
+  const status = el("p", { role: "status" });
+  const seasons = seasonPicker(career, go);
+  let asked = 0;
+
+  const list = new List([
+    { label: "Match", width: "210px", value: (r) => r.order, text: (r) => r.item.why },
+    { label: "Name", value: (r) => r.item.last, text: (r) => nameOf(r.item) },
+    { label: "Born", width: "96px", value: (r) => r.item.born, text: (r) => r.item.born && birthday(r.item.born) },
+    { label: "Years", width: "96px", value: (r) => r.item.from, text: (r) => `${r.item.from}-${r.item.to}` },
+    { label: "GP", width: "64px", right: true, value: (r) => r.item.gp },
+  ], { label: "Players in the FHM data", onSelect: (r) => choose(r.item) });
+  list.none.textContent = "Nobody in the FHM data has a similar name. Search for someone else.";
+
+  const choose = async (person) => {
+    const mine = ++asked;
+    go.disabled = true;
+    try {
+      const found = await api(`/api/fhm/stats/${person.id}/${page.id}`);
+      if (mine === asked) seasons.draw(found);
+    } catch (error) { if (mine === asked) seasons.clear(error.message); }
+  };
   const search = el("input", { type: "search", placeholder: "Search everyone in the FHM data", "aria-label": "Search the FHM data" });
   let timer;
   const find = async () => {
@@ -1171,30 +1193,97 @@ async function importCareer(page, career, store) {
       const best = list.rows[0];
       // A likely match is chosen right away. Otherwise wait for a click.
       if (best?.item.recommended) list.select(best);
-      else { list.selected = null; list.draw(); asked++; ticks = []; seasons.replaceChildren(); count(); }
+      else { list.selected = null; list.draw(); asked++; seasons.clear(); }
     } catch (error) { status.textContent = error.message; }
   };
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, 200); });
 
-  const replace = el("input", { type: "radio", name: "how", checked: true });
-  const add = el("input", { type: "radio", name: "how" });
-  const has = career.rows.season.length || career.rows.playoffs.length;
   whenFhmReady(status, find);
 
   const done = await dialog(`Import career stats for ${nameOf(me)}`, el("div", { class: "import" },
-    status, search, el("div", { class: "pick" }, list.node), seasons,
-    has ? el("div", { class: "row-buttons" }, el("label", { class: "check" }, replace, "Replace the stats already there"),
-      el("label", { class: "check" }, add, "Only add seasons that aren't there")) : null),
-  [{ label: "Import", main: true, node: go, give: () => {
-    const changes = {};
-    for (const key of Object.keys(PHASES)) {
-      const old = has && add.checked ? career.rows[key] : [];
-      const there = new Set(old.map((r) => `${r.year} ${r.league}`));
-      changes[key] = [...old, ...ticks.filter(([input, p, r]) => input.checked && p === key && !there.has(`${r.year} ${r.league}`))
-        .map(([, , r]) => ({ ...r, row: null }))];
+    status, search, el("div", { class: "pick" }, list.node), seasons.node, seasons.how),
+  [{ label: "Import", main: true, node: go, give: seasons.changes }], { wide: true });
+  if (done && await store(done)) note(`Imported ${nameOf(me)}'s career.`);
+}
+
+/** The rows of every table in something copied from a web page, as lists of the cells' text. */
+function copiedTable(data) {
+  const page = new DOMParser().parseFromString(data.getData("text/html"), "text/html");
+  const rows = [];
+  for (const table of page.querySelectorAll("table")) {
+    if (table.querySelector("table")) continue; // one that only lays out others
+    const grid = [...table.rows].map(() => []);
+    [...table.rows].forEach((line, y) => {
+      let x = 0;
+      for (const cell of line.cells) {
+        while (grid[y][x] !== undefined) x++;
+        for (let down = 0; down < Math.max(cell.rowSpan, 1) && y + down < grid.length; down++) {
+          for (let across = 0; across < cell.colSpan; across++) grid[y + down][x + across] = across ? "" : cell.textContent;
+        }
+      }
+    });
+    rows.push(...grid.map((line) => Array.from(line, (text) => text ?? "")));
+  }
+  return rows.length ? rows : data.getData("text/plain").split(/\r?\n/).map((line) => line.split("\t"));
+}
+
+const leagueWays = {}; // what someone chose for each league and team, kept from player to player
+const teamShorts = {};
+
+/** Career stats from a table that the person copied from a web page. Elite Prospects doesn't let programs
+ * read its pages, so this only opens the page in the browser. */
+async function pasteCareer(page, career, store) {
+  const me = db.player.get(page.id);
+  const go = el("button", { type: "button", disabled: true });
+  const seasons = seasonPicker(career, go);
+  const choices = el("div", { class: "paste-choices" });
+  let table = null;
+  let asked = 0;
+
+  const read = async () => {
+    const mine = ++asked;
+    go.disabled = true;
+    try {
+      const found = await api(`/api/pasted-stats/${page.id}`, { table, leagues: leagueWays, teams: teamShorts });
+      if (mine !== asked) return;
+      const focused = choices.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+      choices.replaceChildren(
+        el("div", {}, el("p", {}, "Save each league as"), found.leagues.map((league) => {
+          const way = el("select", { "aria-label": `Save ${league.name} as`, onchange: () => { leagueWays[league.name] = way.value; read(); } },
+            [["NHL", "NHL"], ["AHL", "AHL"], ["", "Leave out"]].map(([value, label]) => el("option", { value }, label)));
+          way.value = league.as;
+          return el("label", {}, way, `${league.name} (${league.gp} GP)`);
+        })),
+        found.teams.length ? el("div", {}, el("p", {}, "Team names in the game"), found.teams.map((team) => {
+          const short = el("input", { type: "text", maxlength: 11, "aria-label": `Short name of ${team.name}`,
+            onchange: () => { teamShorts[team.name] = short.value.trim(); read(); } });
+          short.value = team.short;
+          return el("label", {}, short, team.name);
+        })) : null);
+      if (focused) [...choices.querySelectorAll("input, select")].find((x) => x.getAttribute("aria-label") === focused)?.focus();
+      seasons.draw(found);
+      if (!found.season.length && !found.playoffs.length) seasons.clear("Every league is left out. Choose what to save one as.");
+    } catch (error) {
+      if (mine !== asked) return;
+      choices.replaceChildren();
+      seasons.clear(el("p", { class: "warn" }, error.message));
     }
-    return changes;
-  } }], { wide: true });
+  };
+  const box = el("textarea", { rows: 2, placeholder: "Click here and press Ctrl+V", "aria-label": "Copied stats table",
+    onpaste: (event) => {
+      event.preventDefault();
+      table = copiedTable(event.clipboardData);
+      box.value = "";
+      box.placeholder = "Pasted. Paste again to read another table.";
+      read();
+    },
+    oninput: () => { box.value = ""; } });
+  const search = `https://www.eliteprospects.com/search/player?q=${encodeURIComponent(nameOf(me))}`;
+  const done = await dialog(`Paste career stats for ${nameOf(me)}`, el("div", { class: "import paste" },
+    el("p", {}, "Open the player's page, select their stats table from the headings to the last season, and copy it. Then paste it here. ",
+      el("a", { href: search, target: "_blank", rel: "noreferrer" }, "Find them on Elite Prospects")),
+    box, choices, seasons.node, seasons.how),
+  [{ label: "Import", main: true, node: go, give: seasons.changes }], { wide: true });
   if (done && await store(done)) note(`Imported ${nameOf(me)}'s career.`);
 }
 
